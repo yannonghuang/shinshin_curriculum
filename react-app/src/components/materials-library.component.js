@@ -808,6 +808,9 @@ const MaterialsLibrary = () => {
         {skillCard && (
           <p className="pl-subtitle">
             {skillCard.sourceType === "admin" ? tr("管理员已审核") : tr("AI 自动生成，尚未审核")}
+            {/* When the card was last (re)generated or saved -- lets a teacher
+                tell a fresh card from one that predates newer material. */}
+            {skillCard.updatedAt && tr(" · 更新于 {0}", { "0": new Date(skillCard.updatedAt).toLocaleString(LOCALE) })}
           </p>
         )}
         <div className="form-group">

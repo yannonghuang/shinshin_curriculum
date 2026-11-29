@@ -12,7 +12,13 @@ const knowledgeIngest = require("./knowledgeIngest");
 const knowledgeTree = require("./knowledgeTree");
 const embeddings = require("./embeddings");
 
-async function rebuildSources({ topicId = null, summariesOnly = false, embeddingsOnly = false, log = () => {} } = {}) {
+// Files whose re-extracted text matches what's indexed are skipped (no chunk
+// rewrite, no summary LLM call, no re-embedding -- see
+// knowledgeIngest.js#ingestSource); `force` redoes everything, e.g. after
+// the summarization prompt changes. --summaries-only implies force for the
+// summaries, since redoing them is its whole point.
+async function rebuildSources({ topicId = null, summariesOnly = false, embeddingsOnly = false, force = false, log = () => {} } = {}) {
+  const forceSummary = force || summariesOnly;
   if (embeddingsOnly) {
     // Just (re-)embed chunks lacking a current-model vector -- no
     // re-extraction or re-summarization.
@@ -34,7 +40,11 @@ async function rebuildSources({ topicId = null, summariesOnly = false, embedding
     const label = `文件 #${a.id} ${a.attachmentName}`;
     if (!summariesOnly && a.attachmentPath && fs.existsSync(a.attachmentPath)) {
       const segments = await artifactKnowledgeSegments(a.attachmentPath, a.type, a.category, a.description, a.attachmentName);
-      const result = await knowledgeIngest.ingestSource({ ...ref, segments });
+      const result = await knowledgeIngest.ingestSource({ ...ref, segments, force });
+      if (result.unchanged) {
+        log(`= ${label}：内容未变化，跳过`);
+        continue;
+      }
       if (result.written) {
         const pages = segments.filter((s) => s.page !== null).length;
         log(`✓ ${label}：${result.chunkCount} 段${pages ? `，${pages} 页` : ""}`);
@@ -45,17 +55,17 @@ async function rebuildSources({ topicId = null, summariesOnly = false, embedding
     } else if (!summariesOnly) {
       log(`! ${label}：文件不存在，仅根据已有知识条目生成摘要`);
     }
-    const s = await knowledgeTree.summarizeSource(ref);
+    const s = await knowledgeTree.summarizeSource({ ...ref, force: forceSummary });
     log(`${s ? "✓" : "-"} ${label}：${s ? "已生成摘要" : "无知识条目，跳过"}`);
   }
 
   for (const l of links) {
-    const s = await knowledgeTree.summarizeSource({ sourceType: "material_link", sourceId: l.id, materialTopicId: l.materialTopicId });
+    const s = await knowledgeTree.summarizeSource({ sourceType: "material_link", sourceId: l.id, materialTopicId: l.materialTopicId, force: forceSummary });
     log(`${s ? "✓" : "-"} 链接 #${l.id}`);
   }
 
   for (const t of topics) {
-    const s = await knowledgeTree.summarizeSource({ sourceType: "material_topic_meta", sourceId: t.id, materialTopicId: t.id });
+    const s = await knowledgeTree.summarizeSource({ sourceType: "material_topic_meta", sourceId: t.id, materialTopicId: t.id, force: forceSummary });
     log(`${s ? "✓" : "-"} 主题基本信息 #${t.id} ${t.theme}`);
   }
 
@@ -73,7 +83,9 @@ function startTopicRebuild(topicId) {
   if (rebuilding.has(topicId)) return false;
   rebuilding.add(topicId);
   rebuildSources({ topicId })
-    .then(() => knowledgeIngest.regenerateSkillCard(topicId))
+    // refresh: a rebuild rewrites chunks without touching the material rows,
+    // so the card's timestamp check would always call it up to date.
+    .then(() => knowledgeIngest.regenerateSkillCard(topicId, { refresh: true }))
     .catch((e) => console.error(`主题 #${topicId} 资料索引重建失败:`, e.message))
     .finally(() => rebuilding.delete(topicId));
   return true;

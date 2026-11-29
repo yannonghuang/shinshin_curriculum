@@ -52,6 +52,9 @@ module.exports = (sequelize, Sequelize) => {
       aiModel: {
         type: Sequelize.STRING(128), // NULL when the source was small enough to be its own summary
       },
+      contentHash: {
+        type: Sequelize.STRING(64), // knowledgeTree.js#chunksHash of the chunks summarized
+      },
     },
     {
       tableName: "knowledge_source_summaries",

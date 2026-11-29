@@ -102,6 +102,7 @@ exports.delete = async (req, res) => {
     // source_type='material_link' AND source_id=this link" on its own.
     await knowledgeIngest.deleteSourceChunks({ sourceType: "material_link", sourceId: data.id });
     await MaterialLink.destroy({ where: { id: data.id } });
+    knowledgeIngest.regenerateSkillCard(data.materialTopicId, { refresh: true }); // see material-artifact delete
     return res.send({ message: "链接删除成功。" });
   } catch (err) {
     return res.status(500).send({ message: err.message || `删除链接 id=${req.params.id} 时发生错误。` });
