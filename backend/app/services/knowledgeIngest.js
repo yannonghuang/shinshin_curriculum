@@ -4,6 +4,7 @@ const KnowledgeSkill = db.knowledgeSkill;
 const MaterialTopic = db.materialTopic;
 const MaterialLink = db.materialLink;
 const MaterialArtifact = db.materialArtifact;
+const KnowledgeSourceSummary = db.knowledgeSourceSummary;
 const llmClient = require("./llmClient");
 const knowledgeTree = require("./knowledgeTree");
 const embeddings = require("./embeddings");
@@ -108,11 +109,27 @@ function splitSegmentsIntoChunks(segments) {
 // (embeddings.js#embedSource -- after the summary, whose title it uses as
 // context), so the tree stays current incrementally, one changed source at
 // a time.
-async function ingestSource({ sourceType, sourceId, materialTopicId, text, segments }) {
+// Unless `force`, a source whose fresh extraction is identical to the chunks
+// already on file (knowledgeTree.js#chunksHash) isn't rewritten: its chunks
+// keep their embeddings, and summarizeSource skips its LLM call on the same
+// hash -- so re-indexing a topic only pays for files that actually changed.
+async function ingestSource({ sourceType, sourceId, materialTopicId, text, segments, force = false }) {
   const pieces = splitSegmentsIntoChunks(segments || [{ page: null, text }]);
   if (pieces.length === 0) {
     console.warn(`知识库摄取：来源 ${sourceType}#${sourceId}（主题 ${materialTopicId}）提取到的文本为空，保留原有知识条目不变。`);
     return { written: false, chunkCount: 0 };
+  }
+  if (!force) {
+    const existing = await KnowledgeChunk.findAll({ where: { sourceType, sourceId }, order: [["chunkIndex", "ASC"]] });
+    if (existing.length > 0 && knowledgeTree.chunksHash(existing) === knowledgeTree.chunksHash(pieces)) {
+      // A moved file keeps its text but changes topic.
+      if (existing.some((c) => Number(c.materialTopicId) !== Number(materialTopicId))) {
+        await KnowledgeChunk.update({ materialTopicId }, { where: { sourceType, sourceId } });
+      }
+      await knowledgeTree.summarizeSource({ sourceType, sourceId, materialTopicId });
+      await embeddings.embedSource({ sourceType, sourceId }); // only fills vectors still missing
+      return { written: true, chunkCount: existing.length, unchanged: true };
+    }
   }
   await KnowledgeChunk.destroy({ where: { sourceType, sourceId } });
   await KnowledgeChunk.bulkCreate(
@@ -126,7 +143,7 @@ async function ingestSource({ sourceType, sourceId, materialTopicId, text, segme
       pageTo: p.pageTo,
     }))
   );
-  await knowledgeTree.summarizeSource({ sourceType, sourceId, materialTopicId });
+  await knowledgeTree.summarizeSource({ sourceType, sourceId, materialTopicId, force });
   await embeddings.embedSource({ sourceType, sourceId });
   return { written: true, chunkCount: pieces.length };
 }
@@ -151,6 +168,61 @@ async function getLatestMaterialActivity(topic) {
     .reduce((max, t) => Math.max(max, t), 0);
 }
 
+// What the card's one LLM call gets to read. It used to be every chunk of
+// the topic joined in upload order and cut at 8000 chars -- so once a topic
+// grew past that, the *oldest* material filled the whole budget and nothing
+// added later ever reached the model: confirmed on prod, 2026年秋季学期's card
+// was regenerated right after three 王小平 uploads and still described only
+// the first (王海英) lecture, ~8k of ~62k chars, its 陆颖/王小平 lectures never
+// sent. Now every source is represented: its whole-document summary (from
+// the knowledge tree, built window by window over the full text, see
+// knowledgeTree.js#summarizeSource), plus a verbatim excerpt whose length
+// is a fair share of what's left of the budget -- short sources take only
+// what they have and the remainder is split among the longer ones.
+const CARD_INPUT_MAX_CHARS = 12000;
+const CARD_SUMMARY_MAX_CHARS = 400;
+
+function buildCardInput(sources) {
+  const headers = sources.map((src) => {
+    const summary = (src.summary || "").slice(0, CARD_SUMMARY_MAX_CHARS);
+    return `【${src.title}】${summary ? `\n摘要：${summary}` : ""}`;
+  });
+  let remaining = Math.max(0, CARD_INPUT_MAX_CHARS - headers.reduce((n, h) => n + h.length + 2, 0));
+  const excerptLen = new Array(sources.length).fill(0);
+  const order = sources.map((src, i) => i).sort((x, y) => sources[x].text.length - sources[y].text.length);
+  order.forEach((i, k) => {
+    const share = Math.floor(remaining / (order.length - k));
+    excerptLen[i] = Math.min(sources[i].text.length, share);
+    remaining -= excerptLen[i];
+  });
+  return sources
+    .map((src, i) => {
+      const excerpt = src.text.slice(0, excerptLen[i]);
+      return headers[i] + (excerpt ? `\n摘录：${excerpt}${excerpt.length < src.text.length ? "……" : ""}` : "");
+    })
+    .join("\n\n");
+}
+
+async function loadCardSources(materialTopicId, chunks) {
+  const summaries = await KnowledgeSourceSummary.findAll({ where: { materialTopicId } });
+  const summaryByKey = new Map(summaries.map((x) => [`${x.sourceType}:${x.sourceId}`, x]));
+  const byKey = new Map();
+  for (const c of chunks) {
+    const key = `${c.sourceType}:${c.sourceId}`;
+    if (!byKey.has(key)) byKey.set(key, { sourceType: c.sourceType, sourceId: c.sourceId, chunks: [] });
+    byKey.get(key).chunks.push(c);
+  }
+  return Array.from(byKey.entries()).map(([key, src]) => {
+    const summary = summaryByKey.get(key);
+    const text = src.chunks
+      .sort((x, y) => x.chunkIndex - y.chunkIndex)
+      .map((c) => c.content)
+      .join("\n");
+    const fallbackTitle = src.sourceType === "material_topic_meta" ? "主题基本信息" : `${src.sourceType}#${src.sourceId}`;
+    return { title: (summary && summary.title) || fallbackTitle, summary: summary ? summary.summary : "", text };
+  });
+}
+
 // One LLM call per topic, folding in its 基本信息 plus every current chunk
 // of every source under it (all already deterministically extracted -- this
 // call curates/summarizes, it does no extraction of its own). Regenerates
@@ -162,7 +234,12 @@ async function getLatestMaterialActivity(topic) {
 // never blocks the material save that triggered it -- a missing/stale skill
 // card just means retrieval falls back to the raw chunks tier for that
 // topic, not a hard failure of the upload itself.
-async function regenerateSkillCardInner(materialTopicId, { force = false } = {}) {
+// `refresh`: material changed in a way timestamps can't show -- a file or
+// link was deleted (nothing left under the topic got newer), or a re-index
+// rewrote the chunks without touching the material rows -- so skip the
+// up-to-date check, but unlike `force` still leave an admin-reviewed card
+// alone.
+async function regenerateSkillCardInner(materialTopicId, { force = false, refresh = false } = {}) {
   try {
     const topic = await MaterialTopic.findByPk(materialTopicId);
     if (!topic) return { ok: false, reason: "not_found" };
@@ -183,7 +260,7 @@ async function regenerateSkillCardInner(materialTopicId, { force = false } = {})
     // changed since the card currently on file was generated. `force` skips
     // this too -- the whole point of the button is "regenerate right now
     // regardless."
-    if (!force && existing) {
+    if (!force && !refresh && existing) {
       const latestActivity = await getLatestMaterialActivity(topic);
       if (latestActivity <= new Date(existing.updatedAt).getTime()) return { ok: false, reason: "up_to_date" };
     }
@@ -199,15 +276,18 @@ async function regenerateSkillCardInner(materialTopicId, { force = false } = {})
     // is what actually earns a generated card. This guard applies even when
     // forced -- there's nothing to summarize either way.
     const hasRealMaterial = chunks.some((c) => c.sourceType !== "material_topic_meta");
-    if (!hasRealMaterial) return { ok: false, reason: "no_material" };
+    if (!hasRealMaterial) {
+      // The last real file/link was deleted: a card left behind would keep
+      // describing material that's gone. (A reviewed card was already
+      // returned above unless forced.)
+      if (existing) await existing.destroy();
+      return { ok: false, reason: "no_material" };
+    }
 
-    const combinedText = chunks
-      .map((c) => c.content)
-      .join("\n\n")
-      .slice(0, 8000);
+    const combinedText = buildCardInput(await loadCardSources(materialTopicId, chunks));
 
     const systemPrompt =
-      "你是乡土课程知识库的整理助手。请阅读以下乡土课程材料的基本信息与内容摘录，生成一张简明知识卡片，" +
+      "你是乡土课程知识库的整理助手。请阅读以下乡土课程材料的基本信息，以及该主题下每份资料的摘要与内容摘录，生成一张概括该主题全部资料的简明知识卡片（不要只写其中一份资料），" +
       '严格以 JSON 格式回复，不要包含其他文字或代码块标记：{"title": "...", "summary": "...", "keyPoints": ["...", "..."], "tags": ["...", "..."]}。' +
       "summary 控制在150字以内，keyPoints 3-5条，tags 3-6个关键词。";
     const userContent =
@@ -292,4 +372,5 @@ module.exports = {
   isGenerating,
   splitIntoChunks,
   splitSegmentsIntoChunks,
+  buildCardInput,
 };

@@ -18,6 +18,7 @@
 // for the caller to record. (An earlier version had an LLM route over the
 // source summaries first; at this library's size the embeddings alone are
 // precise enough, so the extra call per search was dropped.)
+const crypto = require("crypto");
 const db = require("../models");
 const { Op } = db.Sequelize;
 const MaterialTopic = db.materialTopic;
@@ -119,14 +120,40 @@ async function summarizeWindow({ title, topicLabel, chunks }) {
   return { summary: str(parsed.summary), contents: parsed.contents, model: result.model };
 }
 
+// Fingerprint of a source's chunk set -- text and page ranges, in order.
+// Equal hash = re-extraction produced exactly what's already indexed, so a
+// re-index can skip rewriting the chunks (keeping their embeddings) and the
+// summary LLM call. Takes knowledge_chunks rows or ingest pieces alike.
+function chunksHash(chunks) {
+  const h = crypto.createHash("sha256");
+  for (const c of chunks) h.update(JSON.stringify([c.content, c.pageFrom ?? null, c.pageTo ?? null]));
+  return h.digest("hex");
+}
+
 // (Re)builds one source's summary node from its current chunks. Best-effort
 // like the rest of ingestion: logs and returns on failure, since a missing
 // summary only means the source has no anchors (its chunks are still
 // searchable) and 资料索引 shows it without a summary.
-async function summarizeSource({ sourceType, sourceId, materialTopicId }) {
+// Skips the work when the stored summary was made from these exact chunks
+// (contentHash), unless `force`.
+async function summarizeSource({ sourceType, sourceId, materialTopicId, force = false }) {
   try {
     const chunks = await KnowledgeChunk.findAll({ where: { sourceType, sourceId }, order: [["chunkIndex", "ASC"]] });
     if (chunks.length === 0) return null;
+    const contentHash = chunksHash(chunks);
+    if (!force) {
+      const current = await KnowledgeSourceSummary.findOne({ where: { sourceType, sourceId } });
+      if (current && current.contentHash === contentHash && current.summary) {
+        // Same text, but the file may have been renamed or moved to another
+        // topic -- keep those in sync for free.
+        const title = await sourceTitle(sourceType, sourceId);
+        if (Number(current.materialTopicId) !== Number(materialTopicId) || current.title !== title) {
+          await current.update({ materialTopicId, title });
+        }
+        current.unchanged = true;
+        return current;
+      }
+    }
     const topic = await MaterialTopic.findByPk(materialTopicId);
     const topicLabel = topic ? `${topic.category} / ${topic.theme}` : "";
     const title = await sourceTitle(sourceType, sourceId);
@@ -173,7 +200,7 @@ async function summarizeSource({ sourceType, sourceId, materialTopicId }) {
     }
 
     const existing = await KnowledgeSourceSummary.findOne({ where: { sourceType, sourceId } });
-    const values = { materialTopicId, title, summary, contents, chunkCount: chunks.length, charCount, aiModel };
+    const values = { materialTopicId, title, summary, contents, chunkCount: chunks.length, charCount, aiModel, contentHash };
     if (existing) return existing.update(values);
     return KnowledgeSourceSummary.create({ sourceType, sourceId, ...values });
   } catch (e) {
@@ -456,4 +483,4 @@ async function buildContext({
   return { text: blocks.join("\n\n"), provenance, usedChunkIds: [...usedChunkIds] };
 }
 
-module.exports = { summarizeSource, deleteSourceSummary, buildContext, redactNames, loadPersonNames, locatorOf, KIND_LABELS };
+module.exports = { chunksHash, summarizeSource, deleteSourceSummary, buildContext, redactNames, loadPersonNames, locatorOf, KIND_LABELS };

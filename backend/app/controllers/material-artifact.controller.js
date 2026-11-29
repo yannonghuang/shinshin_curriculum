@@ -950,6 +950,9 @@ exports.delete = async (req, res) => {
     // source_id=this artifact" on its own.
     await knowledgeIngest.deleteSourceChunks({ sourceType: "material_artifact", sourceId: data.id });
     await MaterialArtifact.destroy({ where: { id } });
+    // The topic's card may describe this file -- refresh it (off the request
+    // path; a deletion makes nothing newer, hence refresh, not a plain call).
+    knowledgeIngest.regenerateSkillCard(data.materialTopicId, { refresh: true });
 
     if (data.attachmentPath && fs.existsSync(data.attachmentPath)) {
       try {

@@ -180,6 +180,10 @@ exports.delete = async (req, res) => {
     // Folder-to-folder ON DELETE CASCADE (see models/index.js) removes every
     // descendant folder row in one go once the top folder is destroyed.
     await MaterialFolder.destroy({ where: { id: folder.id } });
+    if (artifacts.length > 0) {
+      // see material-artifact.controller.js#delete
+      knowledgeIngest.regenerateSkillCard(folder.materialTopicId, { refresh: true });
+    }
 
     return res.send({ message: "文件夹删除成功。" });
   } catch (err) {
