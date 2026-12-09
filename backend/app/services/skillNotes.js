@@ -7,6 +7,7 @@
 // (MAX_NOTES) so it stays a sharp prompt, not an ever-growing log.
 const db = require("../models");
 const llmClient = require("./llmClient");
+const { parseLlmJson } = require("./llmJson");
 
 const MAX_NOTES = 15;
 
@@ -14,10 +15,8 @@ const strList = (v) => (Array.isArray(v) ? v.map((s) => String(s || "").trim()).
 
 const parseJsonObject = (raw) => {
   const text = String(raw || "");
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) throw new Error("AI 回复中没有 JSON");
-  return JSON.parse(text.slice(start, end + 1));
+  if (!text.includes("{")) throw new Error("AI 回复中没有 JSON");
+  return parseLlmJson(text);
 };
 
 async function getNotes(skill) {

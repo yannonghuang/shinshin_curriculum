@@ -18,6 +18,7 @@ const copilotFocus = require("../services/copilotFocus");
 const userProfile = require("../services/copilotUserProfile");
 const multer = require("multer");
 const util = require("util");
+const { parseLlmJson } = require("../services/llmJson");
 
 // How many past turns feed back into the model as conversation context --
 // caps token usage/cost as a thread grows long, rather than sending its
@@ -977,8 +978,7 @@ exports.shareDraft = async (req, res) => {
 
     let parsed;
     try {
-      const cleaned = (result.text || "").replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
-      parsed = JSON.parse(cleaned);
+      parsed = parseLlmJson(result.text);
     } catch (e) {
       return res.status(500).send({ message: "生成分享草稿失败：AI 返回内容解析失败，请稍后重试。" });
     }

@@ -21,6 +21,7 @@ const authConfig = require("../config/auth.config");
 const AiReviewStandard = db.aiReviewStandard;
 const llmClient = require("./llmClient");
 const knowledgeTree = require("./knowledgeTree");
+const { parseLlmJson } = require("./llmJson");
 
 const MATERIAL_BUDGET = 60000;
 
@@ -78,10 +79,7 @@ function normalizeContent(raw) {
   };
 }
 
-function parseJsonReply(raw) {
-  const cleaned = (raw || "").replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
-  return JSON.parse(cleaned);
-}
+const parseJsonReply = parseLlmJson;
 
 function parseStandard(raw) {
   const content = normalizeContent(parseJsonReply(raw));
