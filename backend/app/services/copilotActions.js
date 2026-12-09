@@ -11,6 +11,7 @@ const webImages = require("./webImages");
 const userProfile = require("./copilotUserProfile");
 const crypto = require("crypto");
 const { MANUAL_CATEGORY } = require("../constants/materialCategories");
+const { parseLlmJson } = require("./llmJson");
 
 // 欣欣小助手's action layer: lets the co-pilot do on a user's behalf anything
 // that user could otherwise do by hand -- and nothing more. Nothing here is
@@ -237,7 +238,7 @@ const judgePhoto = async (photo, query) => {
     temperature: 0,
   });
   const raw = String(result.text || "");
-  const json = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+  const json = parseLlmJson(raw);
   return { fit: json.fit === true, caption: String(json.caption || "").slice(0, 40) };
 };
 

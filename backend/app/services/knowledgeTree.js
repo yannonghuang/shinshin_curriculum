@@ -30,6 +30,7 @@ const KnowledgeSourceSummary = db.knowledgeSourceSummary;
 const llmClient = require("./llmClient");
 const embeddings = require("./embeddings");
 const { MANUAL_CATEGORY } = require("../constants/materialCategories");
+const { parseLlmJson } = require("./llmJson");
 
 const CONTENT_KINDS = ["rubric", "case", "method", "concept", "data", "other"];
 const KIND_LABELS = { rubric: "评价标准", case: "案例", method: "方法", concept: "理念", data: "资料", other: "其他" };
@@ -45,10 +46,7 @@ const ROUTE_CATALOG_MAX_CHARS = 24000;
 
 const str = (v) => (v === undefined || v === null ? "" : String(v).trim());
 
-function parseJsonReply(raw) {
-  const cleaned = (raw || "").replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
-  return JSON.parse(cleaned);
-}
+const parseJsonReply = parseLlmJson;
 
 function locatorOf(chunks) {
   const froms = chunks.map((c) => c.pageFrom).filter((p) => p !== null && p !== undefined);

@@ -1,5 +1,6 @@
 const { GOAL_CATEGORY_NAMES, GOAL_CATEGORIES: GOAL_CATEGORY_DEFS } = require("./curriculumGlossary");
 const llmClient = require("./llmClient");
+const { parseLlmJson } = require("./llmJson");
 
 // 欣欣小助手's plan-drafting sub-agent, behind the draft_plan tool
 // (copilotActions.js). Drafting a whole 乡土课程设计 in the main chat loop was
@@ -55,10 +56,8 @@ const SYSTEM_PROMPT =
 // around the object.
 const parseJson = (text) => {
   const raw = String(text || "");
-  const start = raw.indexOf("{");
-  const end = raw.lastIndexOf("}");
-  if (start === -1 || end <= start) throw new Error("模型未返回 JSON");
-  return JSON.parse(raw.slice(start, end + 1));
+  if (!raw.includes("{")) throw new Error("模型未返回 JSON");
+  return parseLlmJson(raw);
 };
 
 // One JSON-returning call, retried once on unparseable output -- with

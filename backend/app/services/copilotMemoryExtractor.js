@@ -2,6 +2,7 @@ const db = require("../models");
 const { Op } = db.Sequelize;
 const llmClient = require("./llmClient");
 const userProfile = require("./copilotUserProfile");
+const { parseLlmJson } = require("./llmJson");
 
 // Automatic memory: once a conversation has gone quiet, one cheap model call
 // reads what was said since the last review, next to the user's existing
@@ -49,8 +50,7 @@ const clip = (text, max) => {
 };
 
 const parseJson = (text) => {
-  const raw = String(text || "").replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
-  return JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+  return parseLlmJson(text);
 };
 
 // Applies the model's proposal under the rails above; returns what changed.

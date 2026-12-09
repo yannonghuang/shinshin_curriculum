@@ -8,6 +8,7 @@ const KnowledgeSourceSummary = db.knowledgeSourceSummary;
 const llmClient = require("./llmClient");
 const knowledgeTree = require("./knowledgeTree");
 const embeddings = require("./embeddings");
+const { parseLlmJson } = require("./llmJson");
 
 const CHUNK_TARGET_SIZE = 600;
 const CHUNK_OVERLAP = 100;
@@ -303,8 +304,7 @@ async function regenerateSkillCardInner(materialTopicId, { force = false, refres
 
     let parsed;
     try {
-      const cleaned = (result.text || "").replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
-      parsed = JSON.parse(cleaned);
+      parsed = parseLlmJson(result.text);
     } catch (e) {
       console.error("知识卡片生成：解析 JSON 失败，跳过本次生成。", e.message);
       return { ok: false, reason: "parse_error" };

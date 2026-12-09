@@ -28,6 +28,7 @@ const { searchKnowledgeTree, searchKnowledgeBaseToolDef } = require("./knowledge
 const { MANUAL_CATEGORY } = require("../constants/materialCategories");
 const planContext = require("./planContext");
 const planConsistency = require("./planConsistency");
+const { parseLlmJson, JSON_QUOTE_RULE } = require("./llmJson");
 
 const Review = db.review;
 const AiPlanScore = db.aiPlanScore;
@@ -334,6 +335,7 @@ function buildSystemPrompt({ score, review, std, consistency, givenScore, withHi
     if (score) fields.push('"dimensions": [{"name": "...", "level": "良好", "score": 16, "rationale": "..."}], "summary": "..."');
     format.push(JSON_MARKER);
     format.push(`{${fields.join(", ")}}`);
+    format.push(JSON_QUOTE_RULE);
   }
   if (review) {
     format.push(REVIEW_MARKER);
@@ -357,7 +359,7 @@ function parseReply(text, { score, review }) {
       .trim()
       .replace(/^```(?:json)?\s*|\s*```$/g, "")
       .trim();
-    out.parsed = JSON.parse(jsonPart);
+    out.parsed = parseLlmJson(jsonPart);
   }
   if (review) {
     // A review-only reply that skipped the marker is still just the review.
@@ -430,7 +432,7 @@ async function evaluatePlan(
     // score; a review-only turn keeps the review's usual slight variety.
     temperature: score ? 0 : 0.3,
   };
-  const result = await aiUsage.runForPlan(plan.id, () =>
+  const callModel = () => aiUsage.runForPlan(plan.id, () =>
     useTool
       ? agentLoop.runAgentLoop({
           ...request,
@@ -447,7 +449,19 @@ async function evaluatePlan(
       : llmClient.llmChat(request)
   );
 
-  const parsedReply = parseReply(result.text, { score, review });
+  // A malformed reply (broken JSON the repair can't fix, a missing marker)
+  // gets one more try before the plan is reported as failed.
+  let result = await callModel();
+  let parsedReply;
+  try {
+    parsedReply = parseReply(result.text, { score, review });
+  } catch (e) {
+    console.warn(
+      `AI 打分/点评：课程 #${plan.id} 回复解析失败（${e.message}），重试一次。回复开头：${JSON.stringify(String(result.text || "").slice(0, 300))}`
+    );
+    result = await callModel();
+    parsedReply = parseReply(result.text, { score, review });
+  }
   const scoreFields = score ? reconcileScore(standard.content, parsedReply.parsed) : null;
 
   return db.sequelize.transaction(async (transaction) => {

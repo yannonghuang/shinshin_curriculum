@@ -4,6 +4,7 @@ const ChatConversation = db.chatConversation;
 const Op = db.Sequelize.Op;
 const llmClient = require("./llmClient");
 const copilotAttachments = require("./copilotAttachments");
+const { parseLlmJson } = require("./llmJson");
 
 // Multi-level context compaction ("LCM") for chat threads -- replaces pure
 // truncation (chat.controller.js's HISTORY_TURNS window used to be the only
@@ -90,8 +91,7 @@ async function compactConversationInner(conversationId) {
 
     let parsed;
     try {
-      const cleaned = (result.text || "").replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
-      parsed = JSON.parse(cleaned);
+      parsed = parseLlmJson(result.text);
     } catch (e) {
       console.error("对话上下文压缩：解析 JSON 失败，跳过本次压缩。", e.message);
       return { ok: false, reason: "parse_error" };
