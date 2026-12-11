@@ -11,10 +11,19 @@ module.exports = function (app) {
   // picker needs it before anyone is logged in.
   app.get("/api/schools", controller.list);
 
-  // Add one school (code, name, address). Super-admins only.
-  app.post("/api/schools", [authJwt.verifyToken, authJwt.isSuper], controller.create);
+  // Add one school (code and address required, name optional). Admins and
+  // super-admins.
+  app.post("/api/schools", [authJwt.verifyToken, authJwt.isAdmin], controller.create);
 
-  // Import schools from an uploaded .xlsx/.csv (学校编号/学校名称/地址
-  // columns): new codes are added, existing ones updated. Super-admins only.
-  app.post("/api/schools/import", [authJwt.verifyToken, authJwt.isSuper], controller.import);
+  // Import schools from an uploaded .xlsx/.csv (学校编号/地址 columns,
+  // 学校名称 optional): new codes are added, existing ones updated. Admins
+  // and super-admins.
+  app.post("/api/schools/import", [authJwt.verifyToken, authJwt.isAdmin], controller.import);
+
+  // Edit a school's name and address (the code can't change). Admins and
+  // super-admins.
+  app.put("/api/schools/:code", [authJwt.verifyToken, authJwt.isAdmin], controller.update);
+
+  // Delete a school that no account belongs to. Super-admins only.
+  app.delete("/api/schools/:code", [authJwt.verifyToken, authJwt.isSuper], controller.delete);
 };

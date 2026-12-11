@@ -5,8 +5,9 @@ import { reloadSchools, useSchools } from "../constants/school-options";
 import "../curriculum.css";
 import { tr } from "../i18n";
 
-// 学校管理 (super-only): the school directory, adding one school, and
-// importing schools from an Excel/CSV file -- see backend services/schools.js.
+// 学校管理 (admins and super-admins): the school directory, adding, editing
+// and importing schools from an Excel/CSV file; deleting is super-only -- see
+// backend services/schools.js.
 // Schools are shown everywhere else by address; this page shows all fields.
 
 const errorText = (e) => (e.response && e.response.data && e.response.data.message) || e.message;
@@ -18,7 +19,12 @@ const AddSchoolForm = ({ onAdded }) => {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null); // { ok, text }
 
-  const onChange = (e) => setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+  // Read the event now: React 16 pools synthetic events, so e.target is
+  // gone by the time a functional state update runs.
+  const onChange = (e) => {
+    const { name, value } = e.target;
+    setForm((prev) => ({ ...prev, [name]: value }));
+  };
 
   const submit = (e) => {
     e.preventDefault();
@@ -141,10 +147,106 @@ const ImportSchoolsForm = ({ onImported }) => {
   );
 };
 
+// One directory row; 编辑 turns its name/address into inputs (the code is
+// fixed). 删除 is only offered to super-admins.
+const SchoolRow = ({ school, canDelete, onChanged, onError }) => {
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({ name: "", address: "" });
+  const [busy, setBusy] = useState(false);
+
+  const startEdit = () => {
+    setForm({ name: school.name || "", address: school.address || "" });
+    setEditing(true);
+  };
+
+  const save = () => {
+    setBusy(true);
+    SchoolDataService.update(school.code, form)
+      .then(() => {
+        setEditing(false);
+        onChanged(tr("已保存学校 {code}。", { code: school.code }));
+      })
+      .catch((err) => onError(errorText(err)))
+      .finally(() => setBusy(false));
+  };
+
+  const remove = () => {
+    if (!window.confirm(tr("删除学校「{label}」（编号 {code}）？", { label: school.address || school.name, code: school.code }))) return;
+    setBusy(true);
+    SchoolDataService.delete(school.code)
+      .then(() => onChanged(tr("已删除学校 {code}。", { code: school.code })))
+      .catch((err) => {
+        setBusy(false);
+        onError(errorText(err));
+      });
+  };
+
+  if (editing) {
+    return (
+      <tr>
+        <td>{school.code}</td>
+        <td>
+          <input
+            className="form-control form-control-sm"
+            aria-label={tr("学校名称")}
+            placeholder={tr("（可选）")}
+            maxLength={255}
+            value={form.name}
+            onChange={(e) => {
+              const { value } = e.target;
+              setForm((f) => ({ ...f, name: value }));
+            }}
+          />
+        </td>
+        <td>
+          <input
+            className="form-control form-control-sm"
+            aria-label={tr("地址")}
+            maxLength={255}
+            value={form.address}
+            onChange={(e) => {
+              const { value } = e.target;
+              setForm((f) => ({ ...f, address: value }));
+            }}
+          />
+        </td>
+        <td className="text-nowrap">
+          <button type="button" className="btn btn-primary btn-sm mr-1" disabled={busy || !form.address.trim()} onClick={save}>
+            {tr("保存")}
+          </button>
+          <button type="button" className="btn btn-outline-secondary btn-sm" disabled={busy} onClick={() => setEditing(false)}>
+            {tr("取消")}
+          </button>
+        </td>
+      </tr>
+    );
+  }
+
+  return (
+    <tr>
+      <td>{school.code}</td>
+      <td>{school.name || "-"}</td>
+      <td>{school.address || "-"}</td>
+      <td className="text-nowrap">
+        <button type="button" className="btn btn-link btn-sm p-0 mr-2" disabled={busy} onClick={startEdit}>
+          {tr("编辑")}
+        </button>
+        {canDelete && (
+          <button type="button" className="btn btn-link btn-sm p-0 text-danger" disabled={busy} onClick={remove}>
+            {tr("删除")}
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+};
+
 const AdminSchools = () => {
   const schools = useSchools();
   const [keyword, setKeyword] = useState("");
+  const [notice, setNotice] = useState(null); // { ok, text } from a row's edit/delete
   const refresh = () => reloadSchools().catch(() => {});
+  const canDelete = AuthService.isSuper();
 
   const visible = useMemo(() => {
     const q = keyword.trim().toLowerCase();
@@ -152,15 +254,22 @@ const AdminSchools = () => {
     return schools.filter((s) => [s.code, s.name, s.address].some((f) => f != null && String(f).toLowerCase().includes(q)));
   }, [schools, keyword]);
 
-  // Defense in depth for direct URL access -- the backend's authJwt.isSuper
-  // gate on add/import is the real boundary.
-  if (!AuthService.isSuper()) {
+  // Defense in depth for direct URL access -- the backend's authJwt.isAdmin
+  // (add/edit/import) and isSuper (delete) gates are the real boundary.
+  // isAdmin() is true for super-admins too.
+  if (!AuthService.isAdmin()) {
     return (
       <div className="container">
-        <div className="alert alert-warning mt-3">{tr("无权限访问此页面，仅超级管理员可用。")}</div>
+        <div className="alert alert-warning mt-3">{tr("无权限访问此页面，仅管理员可用。")}</div>
       </div>
     );
   }
+
+  const onRowChanged = (text) => {
+    setNotice({ ok: true, text });
+    refresh();
+  };
+  const onRowError = (text) => setNotice({ ok: false, text });
 
   return (
     <div className="container">
@@ -174,25 +283,30 @@ const AdminSchools = () => {
         value={keyword}
         onChange={(e) => setKeyword(e.target.value)}
       />
+      {notice && (
+        <div className={`alert ${notice.ok ? "alert-success" : "alert-danger"} small py-2 d-flex justify-content-between align-items-center`}>
+          <span>{notice.text}</span>
+          <button type="button" className="close" aria-label={tr("关闭")} onClick={() => setNotice(null)}>
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
+      )}
       <table className="table table-sm table-bordered table-hover small">
         <thead>
           <tr>
             <th style={{ width: "6em" }}>{tr("学校编号")}</th>
             <th>{tr("学校名称")}</th>
             <th>{tr("地址")}</th>
+            <th style={{ width: "8em" }}>{tr("操作")}</th>
           </tr>
         </thead>
         <tbody>
           {visible.map((s) => (
-            <tr key={s.code}>
-              <td>{s.code}</td>
-              <td>{s.name || "-"}</td>
-              <td>{s.address || "-"}</td>
-            </tr>
+            <SchoolRow key={s.code} school={s} canDelete={canDelete} onChanged={onRowChanged} onError={onRowError} />
           ))}
           {visible.length === 0 && (
             <tr>
-              <td colSpan={3} className="text-center text-muted">
+              <td colSpan={4} className="text-center text-muted">
                 {tr("没有匹配的学校。")}
               </td>
             </tr>

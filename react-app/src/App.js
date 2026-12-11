@@ -145,7 +145,7 @@ class App extends Component {
                     </Link>
                   </li>
                 )}
-                {AuthService.isSuper() && (
+                {AuthService.isAdmin() && (
                   <li className="nav-item">
                     <Link to="/admin/schools" className="nav-link">
                       {tr("学校管理")}

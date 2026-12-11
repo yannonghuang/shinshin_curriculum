@@ -864,7 +864,10 @@ const AdminUsersList = () => {
                       type="checkbox"
                       className="mr-2"
                       checked={form.emailVerified}
-                      onChange={(e) => setForm((prev) => ({ ...prev, emailVerified: e.target.checked }))}
+                      onChange={(e) => {
+                        const { checked } = e.target;
+                        setForm((prev) => ({ ...prev, emailVerified: checked }));
+                      }}
                     />
                     {tr("邮箱已验证")}
                   </label>

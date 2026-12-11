@@ -398,4 +398,8 @@ module.exports = {
   "添加学校时发生错误。": "An error occurred while adding the school.",
   "导入学校时发生错误。": "An error occurred while importing schools.",
   "请上传学校文件。": "Please upload a school file.",
+  "该学校下还有 {0} 个账号，请先为这些账号更换学校后再删除。": "{0} accounts still belong to this school. Move them to another school before deleting it.",
+  "修改学校时发生错误。": "An error occurred while updating the school.",
+  "删除学校时发生错误。": "An error occurred while deleting the school.",
+  "学校已删除。": "School deleted.",
 };
