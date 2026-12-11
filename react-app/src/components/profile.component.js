@@ -1,22 +1,9 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Select from "react-select";
 import AuthService from "../services/auth.service";
-import { SCHOOLS, schoolFilterOption } from "../constants/school-options";
+import { schoolFilterOption, schoolOption, useSchools } from "../constants/school-options";
 import "../curriculum.css";
 import { tr } from "../i18n";
-
-const schoolOptions = SCHOOLS.map((s) => ({ value: s.code, label: s.name, address: s.address }));
-
-// Shows each school's address as a muted second line under its name, so a
-// teacher picking from 392 similarly-named schools (many share a
-// county/town name) has enough to tell same-named schools apart -- same as
-// register.component.js/admin-users-list.component.js's own copy of this.
-const formatSchoolOptionLabel = (option) => (
-  <div>
-    <div>{option.label}</div>
-    {option.address && <div style={{ fontSize: "0.85em", color: "#6c757d" }}>{option.address}</div>}
-  </div>
-);
 
 const emptyForm = {
   username: "",
@@ -44,6 +31,8 @@ const Profile = () => {
   const currentUserId = currentUser ? currentUser.id : null;
   const [form, setForm] = useState(emptyForm);
   const [school, setSchool] = useState(null);
+  const schools = useSchools();
+  const schoolOptions = useMemo(() => schools.map(schoolOption), [schools]);
   const [isTeacher, setIsTeacher] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [message, setMessage] = useState("");
@@ -66,8 +55,8 @@ const Profile = () => {
       const teacher = roleNames.includes("teacher");
       setIsTeacher(teacher);
       if (teacher && u.schoolCode) {
-        const match = schoolOptions.find((o) => String(o.value) === String(u.schoolCode));
-        setSchool(match || { value: u.schoolCode, label: u.schoolName || String(u.schoolCode) });
+        // u.schoolName is already the school's display label (its address).
+        setSchool({ value: u.schoolCode, label: u.schoolName || String(u.schoolCode) });
       } else {
         setSchool(null);
       }
@@ -182,7 +171,6 @@ const Profile = () => {
                   value={school}
                   onChange={setSchool}
                   placeholder={tr("搜索并选择学校...")}
-                  formatOptionLabel={formatSchoolOptionLabel}
                   filterOption={schoolFilterOption}
                 />
               </div>

@@ -153,7 +153,7 @@ const en = {
     "Deactivate \"{item.title}\"? It will be hidden from public lists and visible only to its author and admins.",
   "确定取消「{teacher.teacherName}」的种子教师标记吗？": "Remove the seed-teacher flag from \"{teacher.teacherName}\"?",
   "操作成功。": "Done.",
-  "搜索并选择学校（支持名称/代码）...": "Search and select a school (name / code)...",
+  "搜索并选择学校（支持地址/名称/代码）...": "Search and select a school (address / name / code)...",
   "只看种子教师的课程": "Seed teachers' courses only",
   "暂无课程设计": "No course designs",
   "{g.year}年": "{g.year}",

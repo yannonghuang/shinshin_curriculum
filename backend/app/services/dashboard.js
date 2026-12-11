@@ -3,6 +3,7 @@
 // AI 打分 and expert-review summary. Both the table (GET /api/dashboard)
 // and its Excel export (POST /api/dashboard/export) build rows here, so an
 // exported cell always matches what the table showed.
+const { schoolLabel } = require("./schools");
 const ExcelJS = require("exceljs");
 const db = require("../models");
 const { computeCompletion } = require("./planCompletion");
@@ -41,7 +42,7 @@ async function buildRows({ submittedOnly = false, seedOnly = false } = {}) {
         attributes: ["id", "username", "chineseName"],
         // A `where` makes this an inner join -- exactly the narrowing wanted.
         where: seedOnly ? { isSeed: true } : undefined,
-        include: [{ model: db.school, as: "School", attributes: ["code", "name"], required: false }],
+        include: [{ model: db.school, as: "School", attributes: ["code", "name", "address"], required: false }],
       },
     ],
     order: [["id", "DESC"]],
@@ -117,7 +118,7 @@ async function buildRows({ submittedOnly = false, seedOnly = false } = {}) {
       teacherId: p.teacherId,
       teacherName: teacher ? teacher.chineseName || teacher.username : "",
       schoolCode: school ? school.code : null,
-      schoolName: school ? school.name : UNASSIGNED_SCHOOL_NAME,
+      schoolName: school ? schoolLabel(school) : UNASSIGNED_SCHOOL_NAME,
       year: p.year,
       season: p.season,
       grade: p.grade,

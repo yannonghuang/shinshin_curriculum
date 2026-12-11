@@ -9,16 +9,9 @@ import PlanSemanticSearch from "./plan-semantic-search.component";
 import { PLAN_THEMES, PLAN_DELETE_CONFIRM } from "../constants/plan-options";
 import { announceTrashChanged } from "./trash-button.component";
 import { useExplorerPane, ExplorerPaneBar } from "./explorer-pane";
-import { SCHOOLS, schoolFilterOption } from "../constants/school-options";
+import { schoolFilterOption, schoolLabel, schoolOption, useSchools } from "../constants/school-options";
 import "../curriculum.css";
 import { tr } from "../i18n";
-
-const formatSchoolOptionLabel = (option) => (
-  <div>
-    <div>{option.label}</div>
-    {option.address && <div style={{ fontSize: "0.85em", color: "#6c757d" }}>{option.address}</div>}
-  </div>
-);
 
 // Manager/expert plan browser: a 3-level 年份-学期 -> 学校 -> 教师 navigation
 // tree (plans-list.component.js renders this in place of its own flat
@@ -62,7 +55,7 @@ const buildHierarchy = (plans) => {
     const school = plan.Teacher && plan.Teacher.School;
     const schoolKey = school ? String(school.code) : UNASSIGNED_SCHOOL_KEY;
     if (!group.schools.has(schoolKey)) {
-      const schoolName = school ? school.name : UNASSIGNED_SCHOOL_NAME;
+      const schoolName = school ? schoolLabel(school) : UNASSIGNED_SCHOOL_NAME;
       group.schools.set(schoolKey, { schoolKey, schoolName, teachers: new Map() });
     }
     const schoolGroup = group.schools.get(schoolKey);
@@ -216,13 +209,14 @@ const PlansHierarchy = ({ statusFilter, excellentOnly, onFilteredCountChange }) 
   // (schoolFilterOption checks both, plus address); onChange still only feeds
   // filterSchoolName (a name) below, since that's what filteredPlans matches
   // against, not the code. Narrowed down from the full 390-school master
-  // directory (SCHOOLS) to just the ones with at least one plan in `plans` --
+  // directory (useSchools) to just the ones with at least one plan in `plans` --
   // register.component.js's own picker still shows the full directory (any
   // school can sign up a teacher), but here the other 400-ish schools with no
   // submitted plans at all would just be dead-end search results. Built off
   // `plans` (this view's full fetch, before the school/teacher-name/theme
   // filters below are applied client-side) rather than `filteredPlans`, so
   // picking a school doesn't shrink the dropdown down to just itself.
+  const schools = useSchools();
   const schoolOptions = useMemo(() => {
     const codesWithPlans = new Set(
       plans
@@ -230,12 +224,8 @@ const PlansHierarchy = ({ statusFilter, excellentOnly, onFilteredCountChange }) 
         .filter((code) => code !== undefined && code !== null)
         .map(String)
     );
-    return SCHOOLS.filter((s) => codesWithPlans.has(String(s.code))).map((s) => ({
-      value: s.code,
-      label: s.name,
-      address: s.address,
-    }));
-  }, [plans]);
+    return schools.filter((s) => codesWithPlans.has(String(s.code))).map(schoolOption);
+  }, [plans, schools]);
 
   // aiReviewed/expertReviewed come pre-computed from plan.controller.js#findAll
   // (derived, not stored -- see that controller's own comment); filtering
@@ -251,7 +241,7 @@ const PlansHierarchy = ({ statusFilter, excellentOnly, onFilteredCountChange }) 
       const teacherName = ((p.Teacher && (p.Teacher.chineseName || p.Teacher.username)) || "").toLowerCase();
       // Unassigned-school plans match UNASSIGNED_SCHOOL_NAME (see
       // buildHierarchy above), so searching e.g. "未分配" finds them too.
-      const schoolName = ((p.Teacher && p.Teacher.School && p.Teacher.School.name) || UNASSIGNED_SCHOOL_NAME).toLowerCase();
+      const schoolName = ((p.Teacher && schoolLabel(p.Teacher.School)) || UNASSIGNED_SCHOOL_NAME).toLowerCase();
       return (
         (!filterSubmitted || p.status === "submitted") &&
         (!filterAiReviewed || p.aiReviewed) &&
@@ -548,14 +538,13 @@ const PlansHierarchy = ({ statusFilter, excellentOnly, onFilteredCountChange }) 
               />
             </div>
             <div className="form-group col-md-4">
-              <label htmlFor="schoolFilter">{tr("学校名称筛选")}</label>
+              <label htmlFor="schoolFilter">{tr("学校筛选")}</label>
               <Select
                 inputId="schoolFilter"
                 options={schoolOptions}
                 value={schoolOptions.find((o) => o.label === filterSchoolName) || null}
                 onChange={(option) => setFilterSchoolName(option ? option.label : "")}
-                placeholder={tr("搜索并选择学校（支持名称/代码）...")}
-                formatOptionLabel={formatSchoolOptionLabel}
+                placeholder={tr("搜索并选择学校（支持地址/名称/代码）...")}
                 filterOption={schoolFilterOption}
                 isClearable
               />

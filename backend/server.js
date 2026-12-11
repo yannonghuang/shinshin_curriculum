@@ -59,6 +59,7 @@ require("./app/routes/build-info.routes")(app);
 require("./app/routes/book-recommendation.routes")(app);
 require("./app/routes/teacher-share.routes")(app);
 require("./app/routes/project.routes")(app);
+require("./app/routes/school.routes")(app);
 
 // 欣欣小助手's action layer discovers the API from the live router (lazily, on
 // first use) -- must come after every route above is registered.

@@ -1,3 +1,4 @@
+const { schoolLabel } = require("../services/schools");
 const db = require("../models");
 const config = require("../config/auth.config");
 const User = db.user;
@@ -333,7 +334,7 @@ exports.findOne = (req, res) => {
         through: { attributes: [] },
         required: false,
       },
-      { model: db.school, as: "School", attributes: ["code", "name"], required: false },
+      { model: db.school, as: "School", attributes: ["code", "name", "address"], required: false },
     ],
   })
     .then((data) => {
@@ -342,7 +343,7 @@ exports.findOne = (req, res) => {
         // 20260907120000-teacher-school-enforcement.js) -- derive it from the
         // School include so the response shape stays unchanged for callers.
         const plain = data.get({ plain: true });
-        plain.schoolName = plain.School ? plain.School.name : null;
+        plain.schoolName = plain.School ? schoolLabel(plain.School) : null;
         delete plain.School;
         res.send(plain);
       } else {
@@ -543,7 +544,7 @@ const getPagingData = (data, page, limit) => {
 const buildUsersOrder = (sortBy, sortOrder) => {
   const direction = sortOrder === "desc" ? "DESC" : "ASC";
   if (sortBy === "name") return [["chineseName", direction]];
-  if (sortBy === "school") return [[{ model: db.school, as: "School" }, "name", direction]];
+  if (sortBy === "school") return [[{ model: db.school, as: "School" }, "address", direction]];
   if (sortBy === "lastLogin") return [["lastLogin", direction]];
   if (sortBy === "totalLoginTime") return [["totalLoginTime", direction]];
   if (sortBy === "aiTokensUsed") return [["aiTokensUsed", direction], ["id", direction]];
@@ -644,7 +645,7 @@ const usersQuery = ({ keyword, role, suspended, seed, schoolCode, online, logout
         required: !!role,
         where: role ? { name: role } : undefined,
       },
-      { model: db.school, as: "School", attributes: ["code", "name"], required: false },
+      { model: db.school, as: "School", attributes: ["code", "name", "address"], required: false },
     ],
     attributes: [
       "id",
@@ -673,7 +674,7 @@ const usersQuery = ({ keyword, role, suspended, seed, schoolCode, online, logout
 // School include so the response shape stays unchanged for callers.
 const toUserListRow = (row) => {
   const plain = row.get({ plain: true });
-  plain.schoolName = plain.School ? plain.School.name : null;
+  plain.schoolName = plain.School ? schoolLabel(plain.School) : null;
   delete plain.School;
   Object.assign(plain, sessionStatusOf(plain));
   delete plain.lastActivityAt;
@@ -725,7 +726,7 @@ const USER_EXPORT_FIELDS = [
   },
   { key: "isSeed", label: "种子教师", width: 10, value: (u) => (u.isSeed ? "是" : "") },
   { key: "schoolCode", label: "学校编号", width: 10, defaultOn: true, value: (u) => (u.schoolCode != null ? u.schoolCode : "") },
-  { key: "schoolName", label: "学校名称", width: 28, value: (u) => u.schoolName || "" },
+  { key: "schoolName", label: "学校", width: 28, value: (u) => u.schoolName || "" },
   { key: "emailVerified", label: "邮箱已验证", width: 10, defaultOn: true, value: (u) => (u.emailVerified ? "是" : "否") },
   { key: "status", label: "状态", width: 8, defaultOn: true, value: (u) => (u.suspended ? "已停用" : "正常") },
   { key: "online", label: "在线", width: 8, defaultOn: true, value: (u) => (u.online ? "在线" : "离线") },

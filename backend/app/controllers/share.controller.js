@@ -14,7 +14,7 @@ const SHARE_INCLUDE = [
     model: db.user,
     as: "Author",
     attributes: ["id", "username", "chineseName"],
-    include: [{ model: db.school, as: "School", attributes: ["code", "name"] }],
+    include: [{ model: db.school, as: "School", attributes: ["code", "name", "address"] }],
   },
   // Plans are paranoid: a related plan moved to 回收站 just comes back null.
   { model: Plan, as: "RelatedPlan", attributes: ["id", "title"], required: false },
@@ -67,7 +67,7 @@ exports.findTeachers = async (req, res) => {
     const teachers = await db.user.findAll({
       where,
       attributes: ["id", "username", "chineseName"],
-      include: [TEACHER_ROLE_INCLUDE, { model: db.school, as: "School", attributes: ["code", "name"] }],
+      include: [TEACHER_ROLE_INCLUDE, { model: db.school, as: "School", attributes: ["code", "name", "address"] }],
       order: [["chineseName", "ASC"]],
       limit: 30,
     });

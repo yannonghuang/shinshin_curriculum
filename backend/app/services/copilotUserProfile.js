@@ -1,3 +1,4 @@
+const { schoolLabel } = require("./schools");
 const db = require("../models");
 const { Op } = db.Sequelize;
 
@@ -135,7 +136,7 @@ const loadUserState = async (userId, roles) => {
   const user = await loadUser(userId);
   const state = {
     name: user ? user.chineseName || user.username : null,
-    school: user && user.School ? user.School.name : null,
+    school: user && user.School ? schoolLabel(user.School) : null,
   };
   if (canCreatePlans(roles)) {
     state.ownCounts = await countByStatus({ teacherId: userId });

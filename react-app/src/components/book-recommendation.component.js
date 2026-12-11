@@ -3,7 +3,7 @@ import { Link, useHistory, useParams } from "react-router-dom";
 import Select from "react-select";
 import BookRecommendationDataService from "../services/book-recommendation.service";
 import AuthService from "../services/auth.service";
-import { schoolFilterOption } from "../constants/school-options";
+import { schoolFilterOption, schoolOption } from "../constants/school-options";
 import "../curriculum.css";
 import { tr, LOCALE } from "../i18n";
 
@@ -24,13 +24,6 @@ const errorText = (e) => {
 };
 const fmtTime = (d) => (d ? new Date(d).toLocaleString(LOCALE) : "");
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString(LOCALE) : "");
-
-const formatSchoolOptionLabel = (option) => (
-  <div>
-    <div>{option.label}</div>
-    {option.address && <div style={{ fontSize: "0.85em", color: "#6c757d" }}>{option.address}</div>}
-  </div>
-);
 
 const STEP_LABELS = { guidance: tr("检索地方规定"), search: tr("检索图书信息"), evaluate: tr("AI 合规评估") };
 
@@ -379,7 +372,7 @@ const NewRunForm = ({ options, onStarted }) => {
   const [message, setMessage] = useState("");
 
   const schoolOptions = useMemo(
-    () => options.schools.map((s) => ({ value: s.code, label: s.name, address: s.address, school: s })),
+    () => options.schools.map((s) => ({ ...schoolOption(s), school: s })),
     [options]
   );
 
@@ -415,7 +408,6 @@ const NewRunForm = ({ options, onStarted }) => {
             value={school}
             onChange={pickSchool}
             placeholder={tr("搜索学校（名称/代码/地址）")}
-            formatOptionLabel={formatSchoolOptionLabel}
             filterOption={schoolFilterOption}
             isClearable
           />

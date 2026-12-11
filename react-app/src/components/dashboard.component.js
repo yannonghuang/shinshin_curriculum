@@ -5,18 +5,9 @@ import DashboardDataService from "../services/dashboard.service";
 import AuthService from "../services/auth.service";
 import PlanDataService from "../services/plan.service";
 import { PLAN_THEMES } from "../constants/plan-options";
-import { SCHOOLS, schoolFilterOption } from "../constants/school-options";
+import { schoolFilterOption, schoolOption, useSchools } from "../constants/school-options";
 import "../curriculum.css";
 import { tr, LOCALE, formatWan } from "../i18n";
-
-// Same as plans-hierarchy.component.js's -- the filter bar here starts from
-// 全部乡土课程's so the two pages narrow down plans the same way.
-const formatSchoolOptionLabel = (option) => (
-  <div>
-    <div>{option.label}</div>
-    {option.address && <div style={{ fontSize: "0.85em", color: "#6c757d" }}>{option.address}</div>}
-  </div>
-);
 
 const seasonRank = (season) => (season === "秋季" ? 2 : season === "春季" ? 1 : 0);
 const termKey = (p) => `${p.year}|${p.season || ""}`;
@@ -212,10 +203,11 @@ const Dashboard = () => {
 
   // Only schools/terms that actually have a plan -- same "no dead-end
   // options" narrowing as 全部乡土课程's school dropdown.
+  const schools = useSchools();
   const schoolOptions = useMemo(() => {
     const codes = new Set(rows.map((r) => r.schoolCode).filter((c) => c !== null && c !== undefined).map(String));
-    return SCHOOLS.filter((s) => codes.has(String(s.code))).map((s) => ({ value: s.code, label: s.name, address: s.address }));
-  }, [rows]);
+    return schools.filter((s) => codes.has(String(s.code))).map(schoolOption);
+  }, [rows, schools]);
 
   const termOptions = useMemo(() => {
     const terms = new Map();
@@ -503,14 +495,13 @@ const Dashboard = () => {
           />
         </div>
         <div className="form-group col-md-3">
-          <label htmlFor="dashboardSchoolFilter">{tr("学校名称筛选")}</label>
+          <label htmlFor="dashboardSchoolFilter">{tr("学校筛选")}</label>
           <Select
             inputId="dashboardSchoolFilter"
             options={schoolOptions}
             value={schoolOptions.find((o) => o.label === filterSchoolName) || null}
             onChange={(option) => setFilterSchoolName(option ? option.label : "")}
-            placeholder={tr("搜索学校（名称/代码）")}
-            formatOptionLabel={formatSchoolOptionLabel}
+            placeholder={tr("搜索学校（地址/名称/代码）")}
             filterOption={schoolFilterOption}
             isClearable
           />

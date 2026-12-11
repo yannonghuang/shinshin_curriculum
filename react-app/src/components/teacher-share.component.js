@@ -13,7 +13,7 @@ import PlanDataService from "../services/plan.service";
 import AuthService from "../services/auth.service";
 import LessonFileManager from "./lesson-file-manager.component";
 import { useExplorerPane, ExplorerPaneBar } from "./explorer-pane";
-import { SCHOOLS, schoolFilterOption } from "../constants/school-options";
+import { schoolFilterOption, schoolLabel, schoolOption, useSchools } from "../constants/school-options";
 import "../curriculum.css";
 import { tr, LOCALE } from "../i18n";
 
@@ -50,33 +50,26 @@ const authorLabel = (share) => {
   const a = share.Author;
   if (!a) return "-";
   const name = a.chineseName || a.username;
-  return a.School ? `${name} · ${a.School.name}` : name;
+  return a.School ? `${name} · ${schoolLabel(a.School)}` : name;
 };
 
 // { value, label } for the admin's 作者教师 picker, from a user row with School.
 const teacherOption = (user) =>
   user
-    ? { value: user.id, label: user.School ? `${user.chineseName || user.username}（${user.School.name}）` : user.chineseName || user.username }
+    ? { value: user.id, label: user.School ? `${user.chineseName || user.username}（${schoolLabel(user.School)}）` : user.chineseName || user.username }
     : null;
 
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString(LOCALE) : "");
 
 const authorName = (share) => (share.Author ? share.Author.chineseName || share.Author.username : "");
 const UNASSIGNED_SCHOOL_NAME = tr("未分配学校");
-const schoolNameOf = (share) => (share.Author && share.Author.School ? share.Author.School.name : UNASSIGNED_SCHOOL_NAME);
+const schoolNameOf = (share) => (share.Author && share.Author.School ? schoolLabel(share.Author.School) : UNASSIGNED_SCHOOL_NAME);
 
 const ExcellentTag = () => (
   <span className="pl-tag-excellent ml-1">
     <i className="fas fa-award mr-1"></i>
     {tr("优秀")}
   </span>
-);
-
-const formatSchoolOptionLabel = (option) => (
-  <div>
-    <div>{option.label}</div>
-    {option.address && <div style={{ fontSize: "0.85em", color: "#6c757d" }}>{option.address}</div>}
-  </div>
 );
 
 const TeacherShare = () => {
@@ -211,12 +204,13 @@ const TeacherShare = () => {
 
   // Only schools with at least one share -- the rest would be dead-end picks
   // (same narrowing as plans-hierarchy.component.js's schoolOptions).
+  const schools = useSchools();
   const schoolOptions = useMemo(() => {
     const codes = new Set(
       (allShares || []).map((s) => s.Author && s.Author.School && String(s.Author.School.code)).filter(Boolean)
     );
-    return SCHOOLS.filter((s) => codes.has(String(s.code))).map((s) => ({ value: s.code, label: s.name, address: s.address }));
-  }, [allShares]);
+    return schools.filter((s) => codes.has(String(s.code))).map(schoolOption);
+  }, [allShares, schools]);
 
   // Filters + selection in the URL (history.replace, so typing doesn't pile
   // up entries). Starts from history.location to keep explorer-pane.js's
@@ -821,14 +815,13 @@ const TeacherShare = () => {
           />
         </div>
         <div className="form-group col-md-4">
-          <label htmlFor="shareSchoolFilter">{tr("学校名称筛选")}</label>
+          <label htmlFor="shareSchoolFilter">{tr("学校筛选")}</label>
           <Select
             inputId="shareSchoolFilter"
             options={schoolOptions}
             value={schoolOptions.find((o) => o.label === filterSchoolName) || null}
             onChange={(option) => setFilterSchoolName(option ? option.label : "")}
-            placeholder={tr("搜索并选择学校（支持名称/代码）...")}
-            formatOptionLabel={formatSchoolOptionLabel}
+            placeholder={tr("搜索并选择学校（支持地址/名称/代码）...")}
             filterOption={schoolFilterOption}
             noOptionsMessage={() => tr("没有已发布分享的学校")}
             isClearable
