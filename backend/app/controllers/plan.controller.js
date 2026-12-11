@@ -1,3 +1,4 @@
+const { schoolLabel } = require("../services/schools");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -282,7 +283,7 @@ exports.semanticSearch = async (req, res) => {
           model: User,
           as: "Teacher",
           attributes: ["id", "username", "chineseName"],
-          include: [{ model: db.school, as: "School", attributes: ["code", "name"], required: false }],
+          include: [{ model: db.school, as: "School", attributes: ["code", "name", "address"], required: false }],
         },
       ],
     });
@@ -299,7 +300,7 @@ exports.semanticSearch = async (req, res) => {
         season: p.season,
         status: p.status,
         teacherName: p.Teacher ? p.Teacher.chineseName || p.Teacher.username : "",
-        schoolName: p.Teacher && p.Teacher.School ? p.Teacher.School.name : "",
+        schoolName: p.Teacher ? schoolLabel(p.Teacher.School) : "",
       };
     });
     result.planCount = byId.size;
@@ -474,7 +475,7 @@ exports.findAll = async (req, res) => {
           // this never silently drops a plan for having no Teacher row).
           // Same inner-join reasoning for the 种子教师 filter (filterSeed).
           where: Object.keys(teacherWhere).length ? teacherWhere : undefined,
-          include: [{ model: db.school, as: "School", attributes: ["code", "name"], required: false }],
+          include: [{ model: db.school, as: "School", attributes: ["code", "name", "address"], required: false }],
         },
       ],
       distinct: true,
@@ -528,7 +529,7 @@ exports.findOne = async (req, res) => {
           model: User,
           as: "Teacher",
           attributes: ["id", "username", "chineseName"],
-          include: [{ model: db.school, as: "School", attributes: ["code", "name"], required: false }],
+          include: [{ model: db.school, as: "School", attributes: ["code", "name", "address"], required: false }],
         },
         // The schema each form/doc renders from -- resolved here so the
         // frontend gets it in the same request that loads the plan, rather

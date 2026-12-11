@@ -7,24 +7,9 @@ import { isEmail } from "validator";
 import { Link } from "react-router-dom";
 
 import AuthService from "../services/auth.service";
-import { SCHOOLS, schoolFilterOption } from "../constants/school-options";
+import { loadSchools, schoolOption, schoolFilterOption } from "../constants/school-options";
 import "../curriculum.css";
 import { tr } from "../i18n";
-
-const schoolOptions = SCHOOLS.map((s) => ({ value: s.code, label: s.name, address: s.address }));
-
-// Shows each school's address as a muted second line under its name, so a
-// teacher picking from 392 similarly-named schools (many share a county/town
-// name) has enough to tell same-named schools apart -- react-select renders
-// this for both the open dropdown's option rows and the collapsed selected
-// value alike, since formatOptionLabel isn't given a context arg to
-// distinguish them.
-const formatSchoolOptionLabel = (option) => (
-  <div>
-    <div>{option.label}</div>
-    {option.address && <div style={{ fontSize: "0.85em", color: "#6c757d" }}>{option.address}</div>}
-  </div>
-);
 
 const required = (value) => {
   if (!value) {
@@ -89,9 +74,21 @@ export default class Register extends Component {
       email: "",
       password: "",
       school: null,
+      schoolOptions: [],
       successful: false,
       message: "",
     };
+  }
+
+  componentDidMount() {
+    this.mounted = true;
+    loadSchools()
+      .then((schools) => this.mounted && this.setState({ schoolOptions: schools.map(schoolOption) }))
+      .catch(() => this.mounted && this.setState({ message: tr("加载学校列表失败，请刷新页面重试。") }));
+  }
+
+  componentWillUnmount() {
+    this.mounted = false;
   }
 
   onChangeUsername(e) {
@@ -243,11 +240,10 @@ export default class Register extends Component {
                 </label>
                 <Select
                   inputId="school"
-                  options={schoolOptions}
+                  options={this.state.schoolOptions}
                   value={this.state.school}
                   onChange={this.onChangeSchool}
                   placeholder={tr("搜索并选择学校...")}
-                  formatOptionLabel={formatSchoolOptionLabel}
                   filterOption={schoolFilterOption}
                 />
               </div>

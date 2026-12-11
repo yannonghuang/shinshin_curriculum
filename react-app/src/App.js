@@ -27,6 +27,7 @@ import AiReviewStandard from "./components/ai-review-standard.component";
 import AiScoreReview from "./components/ai-score-review.component";
 import Dashboard from "./components/dashboard.component";
 import BookRecommendation from "./components/book-recommendation.component";
+import AdminSchools from "./components/admin-schools.component";
 import BuildInfo from "./components/build-info.component";
 
 import AuthService from "./services/auth.service";
@@ -141,6 +142,13 @@ class App extends Component {
                   <li className="nav-item">
                     <Link to="/admin/users" className="nav-link">
                       {tr("用户管理")}
+                    </Link>
+                  </li>
+                )}
+                {AuthService.isSuper() && (
+                  <li className="nav-item">
+                    <Link to="/admin/schools" className="nav-link">
+                      {tr("学校管理")}
                     </Link>
                   </li>
                 )}
@@ -268,6 +276,7 @@ class App extends Component {
             <Route exact path="/shares" component={TeacherShare} />
             <Route exact path="/projects" component={ProjectManagement} />
             <Route exact path="/admin/users" component={AdminUsersList} />
+            <Route exact path="/admin/schools" component={AdminSchools} />
             <Route exact path="/admin/templates" component={TemplateAdmin} />
             <Route exact path="/ai-review/standard" component={AiReviewStandard} />
             {/* The former AI 打分 page is now part of AI 打分加点评. */}

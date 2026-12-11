@@ -14,13 +14,13 @@
 //      revises its own when it fetches.
 // A run is a book_recommendation_runs row; it processes in the background
 // (process-local, like aiScoreAndReview.js's batch) and the page polls it.
-const ExcelJS = require("exceljs");
 const db = require("../models");
 const llmClient = require("./llmClient");
 const skillNotes = require("./skillNotes");
 const bookSearchSkill = require("./bookSearchSkill");
 const guidanceSearchSkill = require("./guidanceSearchSkill");
 const { STAGES, STAGE_KEYS, stageLabel } = require("../constants/readingStages");
+const { readRows } = require("./spreadsheetRows");
 
 const MAX_BOOKS = 500;
 const SEARCH_CONCURRENCY = 3;
@@ -77,70 +77,6 @@ const COLUMN_PATTERNS = {
   year: /^(出版年|出版年份|出版时间|出版日期|年份|year)$/i,
   author: /^(作者|著者|责任者|author)$/i,
 };
-
-const cellText = (v) => {
-  if (v == null) return "";
-  if (v instanceof Date) return String(v.getFullYear());
-  if (typeof v === "object") {
-    if (v.richText) return v.richText.map((r) => r.text).join("");
-    if (v.text !== undefined) return String(v.text);
-    if (v.result !== undefined) return String(v.result);
-    return "";
-  }
-  // Large ISBNs come through as numbers -- never let them go exponential.
-  if (typeof v === "number") return Number.isInteger(v) ? v.toFixed(0) : String(v);
-  return String(v);
-};
-
-// Minimal RFC 4180 CSV (quoted fields, doubled quotes, CRLF).
-function parseCsv(text) {
-  const rows = [];
-  let row = [];
-  let field = "";
-  let quoted = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') {
-        field += '"';
-        i += 1;
-      } else if (c === '"') quoted = false;
-      else field += c;
-    } else if (c === '"') quoted = true;
-    else if (c === ",") {
-      row.push(field);
-      field = "";
-    } else if (c === "\n" || c === "\r") {
-      if (c === "\r" && text[i + 1] === "\n") i += 1;
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = "";
-    } else field += c;
-  }
-  if (field || row.length) {
-    row.push(field);
-    rows.push(row);
-  }
-  return rows;
-}
-
-async function readRows(buffer, ext) {
-  if (ext === "csv") {
-    let text = buffer.toString("utf8");
-    // Excel on Chinese Windows saves CSV as GBK; a UTF-8 decode of that is
-    // full of U+FFFD.
-    if ((text.match(/�/g) || []).length > 3) text = new TextDecoder("gbk").decode(buffer);
-    return parseCsv(text.replace(/^﻿/, ""));
-  }
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer);
-  const sheet = workbook.worksheets[0];
-  if (!sheet) return [];
-  const rows = [];
-  sheet.eachRow({ includeEmpty: false }, (row) => rows.push((row.values || []).slice(1).map(cellText)));
-  return rows;
-}
 
 // [{ title, isbn, publisher, year, author }], de-duplicated by the search
 // skill's cache key. Throws a userError naming what's wrong.
@@ -206,7 +142,7 @@ async function startRun({ userId, schoolCode, stages, fileName, books }) {
 
   const run = await db.bookRecommendationRun.create({
     schoolCode: school.code,
-    schoolName: school.name,
+    schoolName: school.name || school.address,
     schoolAddress: school.address,
     province: prov,
     stages: chosen,
@@ -423,7 +359,9 @@ function assembleResult(run, lookups, decisions) {
 const runSummary = (row) => ({
   id: row.id,
   schoolCode: row.schoolCode,
-  schoolName: row.schoolName,
+  // Schools are shown by address (schools.js#schoolLabel); runs from
+  // before an address existed fall back to the name.
+  schoolName: row.schoolAddress || row.schoolName,
   province: row.province,
   stages: row.stages,
   fileName: row.fileName,

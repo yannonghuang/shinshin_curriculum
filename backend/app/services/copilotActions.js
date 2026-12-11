@@ -1,3 +1,4 @@
+const { schoolLabel } = require("./schools");
 const db = require("../models");
 const { Op } = db.Sequelize;
 const registry = require("./copilotRouteRegistry");
@@ -108,7 +109,7 @@ const plainPlanRow = (p) => ({
   isExcellentCase: p.isExcellentCase,
   suspended: p.suspended,
   teacher: p.Teacher ? p.Teacher.chineseName || p.Teacher.username : undefined,
-  school: p.Teacher && p.Teacher.School ? p.Teacher.School.name : undefined,
+  school: p.Teacher && p.Teacher.School ? schoolLabel(p.Teacher.School) : undefined,
 });
 
 // Keeps a raw API response from blowing up the model's context.

@@ -122,8 +122,8 @@ const describeBasicContext = (plan, themeOptions) => {
   const lines = [];
   const school = plan.Teacher && plan.Teacher.School;
   if (school) {
-    const addr = school.address && school.address !== school.name ? `（地址：${school.address}）` : "";
-    lines.push(`作者所在学校：${school.name}${addr}。课程要立足学校当地的乡土资源；推荐的乡土主题/标题若并非当地特有，要说明与本地生活的联系。`);
+    const addr = school.name && school.address && school.address !== school.name ? `（地址：${school.address}）` : "";
+    lines.push(`作者所在学校：${school.name || school.address}${addr}。课程要立足学校当地的乡土资源；推荐的乡土主题/标题若并非当地特有，要说明与本地生活的联系。`);
   } else {
     lines.push("作者的学校信息未知；若需要当地情况才能给出建议，请先询问用户学校所在地。");
   }

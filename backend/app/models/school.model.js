@@ -7,9 +7,11 @@ module.exports = (sequelize, Sequelize) => {
         primaryKey: true,
         autoIncrement: false,
       },
+      // Optional: schools are shown by address (services/schools.js#
+      // schoolLabel); 学校管理 requires only a code and an address.
       name: {
         type: Sequelize.STRING(255),
-        allowNull: false,
+        allowNull: true,
       },
       address: {
         type: Sequelize.STRING(255),

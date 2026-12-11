@@ -5,13 +5,11 @@ import Select from "react-select";
 import AdminUserDataService from "../services/admin-user.service";
 import PlanDataService from "../services/plan.service";
 import AuthService from "../services/auth.service";
-import { SCHOOLS, findSchoolByCode, schoolFilterOption } from "../constants/school-options";
+import { findSchoolByCode, schoolFilterOption, schoolOption, useSchools } from "../constants/school-options";
 import "../curriculum.css";
 import { tr, LOCALE, formatWan } from "../i18n";
 
 const ROLE_LABELS = { teacher: tr("教师"), expert: tr("专家"), admin: tr("管理员"), super: tr("超级管理员") };
-const schoolOptions = SCHOOLS.map((s) => ({ value: s.code, label: s.name, address: s.address }));
-
 // totalLoginTime arrives from the backend in accumulated seconds (see
 // auth.controller.js's signin/signout) -- rendered as the largest couple of
 // units that fit, matching how a human would say it ("3小时25分钟", not
@@ -42,18 +40,6 @@ const formatTokens = (tokens) => {
   return formatWan(n);
 };
 
-// Shows each school's address as a muted second line under its name, so an
-// admin/super picking from 392 similarly-named schools (many share a
-// county/town name) has enough to tell same-named schools apart --
-// react-select renders this for both the open dropdown's option rows and
-// the collapsed selected value alike.
-const formatSchoolOptionLabel = (option) => (
-  <div>
-    <div>{option.label}</div>
-    {option.address && <div style={{ fontSize: "0.85em", color: "#6c757d" }}>{option.address}</div>}
-  </div>
-);
-
 // Same 导出字段 picker as dashboard.component.js, remembered separately.
 const EXPORT_FIELDS_STORAGE_KEY = "adminUsersExportFields";
 
@@ -82,6 +68,8 @@ const emptyForm = {
 // suspend/unsuspend, and delete. Follows the same functional-component +
 // @material-ui/lab Pagination + pl-drawer-* pattern as plans-list.component.js.
 const AdminUsersList = () => {
+  const schools = useSchools();
+  const schoolOptions = useMemo(() => schools.map(schoolOption), [schools]);
   const currentUserId = () => {
     const user = AuthService.getCurrentUser();
     return user ? String(user.id) : null;
@@ -395,7 +383,7 @@ const AdminUsersList = () => {
     );
   }
 
-  const schoolDetail = schoolDetailCode != null ? findSchoolByCode(schoolDetailCode) : null;
+  const schoolDetail = schoolDetailCode != null ? findSchoolByCode(schools, schoolDetailCode) : null;
 
   return (
     <div className="container">
@@ -526,7 +514,6 @@ const AdminUsersList = () => {
                 setPage(1);
               }}
               placeholder={tr("按学校筛选（可按编号/名称/地址搜索）...")}
-              formatOptionLabel={formatSchoolOptionLabel}
               filterOption={schoolFilterOption}
               isClearable
             />
@@ -912,7 +899,6 @@ const AdminUsersList = () => {
                     value={form.school}
                     onChange={(option) => setForm((prev) => ({ ...prev, school: option }))}
                     placeholder={tr("搜索并选择学校...")}
-                    formatOptionLabel={formatSchoolOptionLabel}
                     filterOption={schoolFilterOption}
                   />
                 </div>
