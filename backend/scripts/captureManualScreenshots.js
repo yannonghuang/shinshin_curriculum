@@ -59,6 +59,7 @@ const OUT_DIR = path.join(__dirname, "..", "assets", "manual-screenshots");
 const REPO_ROOT = path.join(__dirname, "..", "..");
 
 const TEACHER_ID = 8; // yannonghuang / 黄教师 -- a real existing teacher account (dev)
+const SUPER_ID = 54; // a real existing super-admin account (dev), for 学校管理
 
 // Real plans already on the dev server (see prepareManualScreenshotState.js's
 // own comment on how these were picked).
@@ -376,6 +377,26 @@ async function captureTeacherShareShot(page) {
   });
 }
 
+// 学校管理 as a super-admin (so the super-only 删除 links show): the add and
+// import forms and the top of the real school list. Read-only -- nothing is
+// added, edited or deleted. Its own context, since it's a different account.
+async function captureSchoolAdminShot(browser) {
+  console.log("==> school-admin (学校管理)");
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
+  try {
+    await loginAs(context, SUPER_ID);
+    const page = await context.newPage();
+    await page.goto(`${BASE_URL}/admin/schools`, { waitUntil: "load" });
+    await page.locator("tbody tr td").first().waitFor();
+    await page.waitForTimeout(300);
+    await page.mouse.move(5, 5);
+    const box = await page.locator(".container").first().boundingBox();
+    await shoot(page, "school-admin", { clip: { x: box.x, y: box.y, width: box.width, height: 748 } });
+  } finally {
+    await context.close();
+  }
+}
+
 async function run() {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
@@ -644,6 +665,8 @@ async function run() {
     // account, never writes anything. A fresh browser context -- different
     // server entirely, so it needs its own localStorage-backed session.
     // ---------------------------------------------------------------
+    await captureSchoolAdminShot(browser);
+
     console.log("==> Logging in on PRODUCTION as the real teacher account (no password used)...");
     const prodContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
     await loginAs(prodContext, PROD_TEACHER_ID, mintTokenOnProd);
