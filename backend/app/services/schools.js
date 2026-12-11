@@ -1,6 +1,6 @@
 // The school directory (schools table: code, name, address): the label every
-// screen shows for a school, plus 学校管理 (super-only) adding one school or
-// importing many from a spreadsheet.
+// screen shows for a school, plus 学校管理 (admins and super-admins): adding,
+// editing and importing schools; deleting one is super-only.
 const db = require("../models");
 const { readRows } = require("./spreadsheetRows");
 
@@ -51,6 +51,27 @@ async function createSchool(body) {
   if (error) throw userError(error);
   if (await db.school.findByPk(fields.code)) throw userError(`学校编号 ${fields.code} 已存在。`, 409);
   return db.school.create(fields);
+}
+
+// Edits a school's name and address; the code is its identity (teachers
+// reference it) and can't be changed.
+async function updateSchool(code, body) {
+  const school = await db.school.findByPk(parseCode(code) || 0);
+  if (!school) throw userError("学校不存在。", 404);
+  const fields = cleanFields({ ...(body || {}), code: school.code });
+  const error = validateFields(fields);
+  if (error) throw userError(error);
+  return school.update({ name: fields.name, address: fields.address });
+}
+
+// Deletes a school that no account belongs to -- users.school_code is a
+// foreign key, so a school with teachers has to have them moved first.
+async function deleteSchool(code) {
+  const school = await db.school.findByPk(parseCode(code) || 0);
+  if (!school) throw userError("学校不存在。", 404);
+  const users = await db.user.count({ where: { schoolCode: school.code } });
+  if (users > 0) throw userError(`该学校下还有 ${users} 个账号，请先为这些账号更换学校后再删除。`, 409);
+  await school.destroy();
 }
 
 // The export's own headers (学校编号/欣欣学校名称/地址, see
@@ -148,4 +169,4 @@ async function importSchools(buffer, fileName) {
   return { created, updated, unchanged, skipped };
 }
 
-module.exports = { schoolLabel, listSchools, createSchool, importSchools, findHeader, parseCode };
+module.exports = { schoolLabel, listSchools, createSchool, updateSchool, deleteSchool, importSchools, findHeader, parseCode };

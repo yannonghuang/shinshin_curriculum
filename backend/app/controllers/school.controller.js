@@ -29,6 +29,25 @@ exports.create = async (req, res) => {
   }
 };
 
+// PUT /api/schools/:code { name, address }
+exports.update = async (req, res) => {
+  try {
+    return res.send(await schools.updateSchool(req.params.code, req.body));
+  } catch (err) {
+    return fail(res, err, "修改学校时发生错误。");
+  }
+};
+
+// DELETE /api/schools/:code
+exports.delete = async (req, res) => {
+  try {
+    await schools.deleteSchool(req.params.code);
+    return res.send({ message: "学校已删除。" });
+  } catch (err) {
+    return fail(res, err, "删除学校时发生错误。");
+  }
+};
+
 // POST /api/schools/import (multipart: file, .xlsx/.csv)
 exports.import = async (req, res) => {
   try {

@@ -249,5 +249,9 @@ const en = {
   "请填写学校地址。": "Please enter the school address.",
   "学校名称和地址不能超过 255 个字。": "The school name and address can't be longer than 255 characters.",
   "学校编号在文件中重复，已跳过。": "Duplicate school code in the file; skipped.",
+  "已保存学校 {code}。": "School {code} saved.",
+  "删除学校「{label}」（编号 {code}）？": "Delete the school \"{label}\" (code {code})?",
+  "已删除学校 {code}。": "School {code} deleted.",
+  "无权限访问此页面，仅管理员可用。": "You don't have access to this page; it's for admins only.",
 };
 export default en;
