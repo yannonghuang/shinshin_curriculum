@@ -48,15 +48,15 @@ const AddSchoolForm = ({ onAdded }) => {
           <label htmlFor="schoolCode">{tr("学校编号")}</label>
           <input id="schoolCode" name="code" className="form-control form-control-sm" inputMode="numeric" value={form.code} onChange={onChange} required />
         </div>
-        <div className="form-group col-md-4">
+        <div className="form-group col-md-5">
+          <label htmlFor="schoolAddress">{tr("学校名称")}</label>
+          <input id="schoolAddress" name="address" className="form-control form-control-sm" maxLength={255} value={form.address} onChange={onChange} required />
+        </div>
+        <div className="form-group col-md-5">
           <label htmlFor="schoolName">
-            {tr("学校名称")} <span className="text-muted small">{tr("（可选）")}</span>
+            {tr("欣欣学校名称")} <span className="text-muted small">{tr("（可选）")}</span>
           </label>
           <input id="schoolName" name="name" className="form-control form-control-sm" maxLength={255} value={form.name} onChange={onChange} />
-        </div>
-        <div className="form-group col-md-6">
-          <label htmlFor="schoolAddress">{tr("地址")}</label>
-          <input id="schoolAddress" name="address" className="form-control form-control-sm" maxLength={255} value={form.address} onChange={onChange} required />
         </div>
       </div>
       <div className="d-flex align-items-center">
@@ -96,7 +96,7 @@ const ImportSchoolsForm = ({ onImported }) => {
     <form className="border rounded bg-light p-3 mb-3" onSubmit={submit}>
       <h6>{tr("从 Excel 批量导入")}</h6>
       <p className="small text-muted mb-2">
-        {tr("上传 .xlsx 或 .csv 文件，第一个工作表需包含「学校编号」和「地址」两列，「学校名称」（或「欣欣学校名称」）列可选。已存在的学校编号会更新地址（以及填写了的名称），新的编号会新增；缺少编号或地址的行会跳过。")}
+        {tr("上传 .xlsx 或 .csv 文件，第一个工作表需包含「学校编号」和「学校名称」（或「地址」）两列，「欣欣学校名称」列可选。已存在的学校编号会更新学校名称（以及填写了的欣欣学校名称），新的编号会新增；缺少学校编号或学校名称的行会跳过。")}
       </p>
       <div className="d-flex align-items-center flex-wrap">
         <input
@@ -147,7 +147,7 @@ const ImportSchoolsForm = ({ onImported }) => {
   );
 };
 
-// One directory row; 编辑 turns its name/address into inputs (the code is
+// One directory row; 编辑 turns its 学校名称 (address) / 欣欣学校名称 (name) into inputs (the code is
 // fixed). 删除 is only offered to super-admins.
 const SchoolRow = ({ school, canDelete, onChanged, onError }) => {
   const [editing, setEditing] = useState(false);
@@ -189,24 +189,24 @@ const SchoolRow = ({ school, canDelete, onChanged, onError }) => {
           <input
             className="form-control form-control-sm"
             aria-label={tr("学校名称")}
-            placeholder={tr("（可选）")}
             maxLength={255}
-            value={form.name}
+            value={form.address}
             onChange={(e) => {
               const { value } = e.target;
-              setForm((f) => ({ ...f, name: value }));
+              setForm((f) => ({ ...f, address: value }));
             }}
           />
         </td>
         <td>
           <input
             className="form-control form-control-sm"
-            aria-label={tr("地址")}
+            aria-label={tr("欣欣学校名称")}
+            placeholder={tr("（可选）")}
             maxLength={255}
-            value={form.address}
+            value={form.name}
             onChange={(e) => {
               const { value } = e.target;
-              setForm((f) => ({ ...f, address: value }));
+              setForm((f) => ({ ...f, name: value }));
             }}
           />
         </td>
@@ -225,8 +225,8 @@ const SchoolRow = ({ school, canDelete, onChanged, onError }) => {
   return (
     <tr>
       <td>{school.code}</td>
-      <td>{school.name || "-"}</td>
       <td>{school.address || "-"}</td>
+      <td>{school.name || "-"}</td>
       <td className="text-nowrap">
         <button type="button" className="btn btn-link btn-sm p-0 mr-2" disabled={busy} onClick={startEdit}>
           {tr("编辑")}
@@ -279,7 +279,7 @@ const AdminSchools = () => {
       <input
         type="search"
         className="form-control form-control-sm mb-2"
-        placeholder={tr("按编号、名称或地址搜索")}
+        placeholder={tr("按学校编号、学校名称或欣欣学校名称搜索")}
         value={keyword}
         onChange={(e) => setKeyword(e.target.value)}
       />
@@ -296,7 +296,7 @@ const AdminSchools = () => {
           <tr>
             <th style={{ width: "6em" }}>{tr("学校编号")}</th>
             <th>{tr("学校名称")}</th>
-            <th>{tr("地址")}</th>
+            <th>{tr("欣欣学校名称")}</th>
             <th style={{ width: "8em" }}>{tr("操作")}</th>
           </tr>
         </thead>

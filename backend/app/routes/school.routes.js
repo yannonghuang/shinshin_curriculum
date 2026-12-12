@@ -15,8 +15,8 @@ module.exports = function (app) {
   // super-admins.
   app.post("/api/schools", [authJwt.verifyToken, authJwt.isAdmin], controller.create);
 
-  // Import schools from an uploaded .xlsx/.csv (学校编号/地址 columns,
-  // 学校名称 optional): new codes are added, existing ones updated. Admins
+  // Import schools from an uploaded .xlsx/.csv (学校编号/学校名称 columns,
+  // 欣欣学校名称 optional): new codes are added, existing ones updated. Admins
   // and super-admins.
   app.post("/api/schools/import", [authJwt.verifyToken, authJwt.isAdmin], controller.import);
 

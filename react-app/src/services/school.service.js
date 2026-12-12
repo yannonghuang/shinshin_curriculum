@@ -24,7 +24,7 @@ class SchoolDataService {
     return http.delete(`/schools/${code}`, { headers: authHeader() });
   }
 
-  // .xlsx/.csv with 学校编号/学校名称/地址 columns ->
+  // .xlsx/.csv with 学校编号 + 学校名称/地址 (+ optional 欣欣学校名称) columns ->
   // { created, updated, unchanged, skipped: [{ row, code, reason }] }
   import(file) {
     const formData = new FormData();

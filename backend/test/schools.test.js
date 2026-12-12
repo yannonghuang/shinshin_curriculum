@@ -26,6 +26,9 @@ test("findHeader: the export's own headers, below a title row", () => {
   // The name column is optional; code and address are not.
   assert.deepStrictEqual(findHeader([["编号", "地址"]]), { headerIndex: 0, columns: { code: 0, address: 1 } });
   assert.strictEqual(findHeader([["编号", "名称"]]), null);
+  // The UI's own labels: 学校名称 is the address, 欣欣学校名称 the name.
+  assert.deepStrictEqual(findHeader([["学校编号", "学校名称", "欣欣学校名称"]]), { headerIndex: 0, columns: { code: 0, address: 1, name: 2 } });
+  assert.deepStrictEqual(findHeader([["学校编号", "学校名称"]]), { headerIndex: 0, columns: { code: 0, address: 1 } });
 });
 
 test("readRows: an .xlsx's first sheet as cell text", async () => {

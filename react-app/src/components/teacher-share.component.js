@@ -821,7 +821,7 @@ const TeacherShare = () => {
             options={schoolOptions}
             value={schoolOptions.find((o) => o.label === filterSchoolName) || null}
             onChange={(option) => setFilterSchoolName(option ? option.label : "")}
-            placeholder={tr("搜索并选择学校（支持地址/名称/代码）...")}
+            placeholder={tr("搜索并选择学校（名称/编号）...")}
             filterOption={schoolFilterOption}
             noOptionsMessage={() => tr("没有已发布分享的学校")}
             isClearable

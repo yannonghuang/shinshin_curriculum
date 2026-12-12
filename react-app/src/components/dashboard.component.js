@@ -501,7 +501,7 @@ const Dashboard = () => {
             options={schoolOptions}
             value={schoolOptions.find((o) => o.label === filterSchoolName) || null}
             onChange={(option) => setFilterSchoolName(option ? option.label : "")}
-            placeholder={tr("搜索学校（地址/名称/代码）")}
+            placeholder={tr("搜索学校（名称/编号）")}
             filterOption={schoolFilterOption}
             isClearable
           />

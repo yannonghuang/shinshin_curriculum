@@ -33,8 +33,8 @@ const parseCode = (raw) => {
 // Code and address are required; the name is optional.
 const validateFields = ({ code, name, address }) => {
   if (code === null) return "学校编号须为正整数。";
-  if (!address) return "请填写学校地址。";
-  if ((name && name.length > MAX_FIELD_LENGTH) || address.length > MAX_FIELD_LENGTH) return `学校名称和地址不能超过 ${MAX_FIELD_LENGTH} 个字。`;
+  if (!address) return "请填写学校名称。";
+  if ((name && name.length > MAX_FIELD_LENGTH) || address.length > MAX_FIELD_LENGTH) return `学校名称和欣欣学校名称不能超过 ${MAX_FIELD_LENGTH} 个字。`;
   return null;
 };
 
@@ -74,13 +74,13 @@ async function deleteSchool(code) {
   await school.destroy();
 }
 
-// The export's own headers (学校编号/欣欣学校名称/地址, see
-// schools_export_basic.csv) plus common alternatives. The name column is
-// optional.
+// The UI calls the address field 学校名称 and the name field 欣欣学校名称.
+// Accepts those headers plus the export's own (学校编号/欣欣学校名称/地址,
+// see schools_export_basic.csv). The 欣欣学校名称 column is optional.
 const COLUMN_PATTERNS = {
   code: /^(学校编号|编号|学校代码|代码|code)$/i,
-  name: /^(欣欣学校名称|学校名称|名称|校名|name)$/i,
-  address: /^(地址|学校地址|address)$/i,
+  name: /^(欣欣学校名称|name)$/i,
+  address: /^(学校名称|地址|学校地址|address)$/i,
 };
 
 // The first of the top rows that names the code and address columns.
@@ -113,7 +113,7 @@ async function importSchools(buffer, fileName) {
     throw userError("无法读取文件，请确认是有效的 Excel (.xlsx) 或 CSV 文件。");
   }
   const header = findHeader(rows);
-  if (!header) throw userError("未找到表头：需要「学校编号」和「地址」两列（「学校名称」列可选）。");
+  if (!header) throw userError("未找到表头：需要「学校编号」和「学校名称」（或「地址」）两列（「欣欣学校名称」列可选）。");
   const { headerIndex, columns } = header;
 
   const skipped = [];
