@@ -55,6 +55,10 @@ module.exports = function (app) {
   // one 课时's 实施记录 -- backs the 课程实施文件 panel's 下载/预览 commands.
   app.get("/api/plans/:id/lessons/:lessonIndex/execution-doc", [authJwt.attachUserIfPresent], plans.renderExecutionDoc);
 
+  // Every 课时's 实施记录 in one .docx, same on-the-fly shape -- backs the 实施
+  // header's 课程实施文件 panel's 下载/预览.
+  app.get("/api/plans/:id/execution-doc", [authJwt.attachUserIfPresent], plans.renderAllExecutionDoc);
+
   // Upload counterparts of the two GET routes above (multipart "file") --
   // same path, POST instead of GET, same auth gate as PUT /api/plans/:id
   // (ownership enforced inside the handler, which forwards into #update).

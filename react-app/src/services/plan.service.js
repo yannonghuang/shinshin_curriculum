@@ -97,6 +97,18 @@ class PlanDataService {
     });
   }
 
+  // Every 课时's 实施记录 in one .docx -- the 实施 header's 课程实施文件
+  // 下载/预览.
+  downloadAllExecutionDoc(id) {
+    const user = JSON.parse(localStorage.getItem("user"));
+    return http.get(`/plans/${id}/execution-doc`, {
+      headers: {
+        "x-access-token": user && user.accessToken ? user.accessToken : null,
+      },
+      responseType: "arraybuffer",
+    });
+  }
+
   // Upload counterparts of the two above -- the file's extraction now runs
   // entirely server-side (backend/app/services/planDocExtract.js), so this
   // just ships the raw bytes and gets back the updated plan (same shape #get

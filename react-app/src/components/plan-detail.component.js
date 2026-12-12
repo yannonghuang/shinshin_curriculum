@@ -656,19 +656,112 @@ const SummaryPane = ({ planId, canEdit, canDownload }) => (
   </div>
 );
 
-// Small components (not inline JSX) because PlanDetail sits at the
-// react-hooks path-count limit -- see ContentSwitch below.
-const SummaryLeaf = ({ active, onSelect }) => (
-  <button
-    type="button"
-    className={`pl-explorer-leaf pl-explorer-top-leaf ${active ? "is-active" : ""}`}
-    onClick={() => onSelect("summary")}
-  >
-    <i className="fas fa-cloud pl-folder-icon mr-1"></i> {tr("总结")}
-  </button>
+// 下载/预览 for a .docx the backend renders on the fly (nothing persisted) --
+// same behavior as DesignDocPanel's two buttons, for panes that only need
+// those two (no 上传).
+const GeneratedDocActions = ({ fetchBuffer, fileName, hint }) => {
+  const [message, setMessage] = useState("");
+  const [working, setWorking] = useState(""); // "" | "download" | "preview"
+
+  const handleDownload = async () => {
+    setMessage("");
+    setWorking("download");
+    try {
+      const data = await fetchBuffer();
+      const url = window.URL.createObjectURL(
+        new Blob([data], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute("download", fileName);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (e) {
+      console.log(e);
+      setMessage(tr("下载失败。"));
+    } finally {
+      setWorking("");
+    }
+  };
+
+  // The blank window opens before the first await, so the browser ties it
+  // to this click instead of blocking it as a popup (see DesignDocPanel).
+  const handlePreview = async () => {
+    setMessage("");
+    setWorking("preview");
+    const win = watchPreviewWindow(window.open("", "_blank"));
+    if (win) win.document.write(`<title>${tr("预览：")}${fileName}</title><body>${tr("预览加载中...")}</body>`);
+    try {
+      const data = await fetchBuffer();
+      const result = await mammoth.convertToHtml({ arrayBuffer: data });
+      if (win) {
+        win.document.open();
+        win.document.write(
+          `<!doctype html><html><head><meta charset="utf-8"><title>${tr("预览：")}${fileName}</title>` +
+            `<style>body{max-width:800px;margin:24px auto;padding:0 16px;font-family:sans-serif;line-height:1.6;}</style>` +
+            `</head><body>${result.value || tr("<p>文档内容为空。</p>")}</body></html>`
+        );
+        win.document.close();
+      }
+    } catch (e) {
+      console.log(e);
+      setMessage(tr("预览失败。"));
+      if (win) win.close();
+    } finally {
+      setWorking("");
+    }
+  };
+
+  return (
+    <div>
+      {message && <div className="alert alert-info py-2">{message}</div>}
+      <div className="mb-2">
+        <button className="btn btn-outline-primary btn-sm mr-2" type="button" onClick={handleDownload} disabled={working === "download"}>
+          {working === "download" ? tr("下载中...") : tr("下载")}
+        </button>
+        <button className="btn btn-outline-primary btn-sm" type="button" onClick={handlePreview} disabled={working === "preview"}>
+          {working === "preview" ? tr("生成中...") : tr("预览")}
+        </button>
+      </div>
+      <div className="text-muted small">{hint}</div>
+    </div>
+  );
+};
+
+// The 实施 header's pane: every 课时's 实施记录 as one document
+// (GET /plans/:id/execution-doc), the way 计划's header shows 课程设计文件.
+const ExecutionAllDocPane = ({ planId, plan }) => (
+  <div className="pl-card">
+    <div className="mb-2">
+      <h6 className="mb-0">{tr("课程实施文件")}</h6>
+    </div>
+    <GeneratedDocActions
+      fetchBuffer={async () => (await PlanDataService.downloadAllExecutionDoc(planId)).data}
+      fileName={`${(plan && plan.title) || tr("乡土课程设计方案")}${tr("-课程实施记录")}.docx`}
+      hint={tr("“下载”“预览”均根据全部课时的当前实施记录实时生成（每个课时一节），不保存文件，每次都反映最新内容；预览将在新窗口中打开。")}
+    />
+  </div>
 );
 
-const ContentSwitch = ({ type, summary, render }) => (type === "summary" ? summary : render());
+// Small components (not inline JSX) because PlanDetail sits at the
+// react-hooks path-count limit -- see ContentSwitch below.
+// 总结 is a top-level entry like 计划/实施, so it uses the same folder-row
+// look (no chevron -- it has no children -- but the same space for one, so
+// its icon lines up with theirs).
+const SummaryLeaf = ({ active, onSelect }) => (
+  <div className="pl-explorer-group">
+    <button type="button" className={`pl-explorer-folder ${active ? "is-active" : ""}`} onClick={() => onSelect("summary")}>
+      <span className="pl-explorer-chevron" aria-hidden="true"></span>
+      <i className="fas fa-clipboard-check pl-folder-icon mr-1"></i> {tr("总结")}
+    </button>
+  </div>
+);
+
+// Panes routed outside renderContent (by selected.type), for the same
+// path-count reason.
+const ContentSwitch = ({ type, panes, render }) => (Object.prototype.hasOwnProperty.call(panes, type) ? panes[type] : render());
 
 const paneLabelOf = (selected, anchorSections) => {
   const n = selected.key;
@@ -689,6 +782,8 @@ const paneLabelOf = (selected, anchorSections) => {
       return tr("课时 {n} · 支撑材料", { n });
     case "executionReviews":
       return tr("实施整体点评");
+    case "executionAll":
+      return tr("课程实施文件");
     case "summary":
       return tr("总结");
     case "admin":
@@ -2040,7 +2135,9 @@ const PlanDetail = (props) => {
                 title={!expandedGroups.execution && unseenReviews.implementation ? tr("实施整体点评有新的点评") : undefined}
                 onClick={() => {
                   toggleGroup("execution");
-                  select("none");
+                  // Like 计划's header (-> 课程设计文件): shows 课程实施文件,
+                  // every 课时's 实施记录 as one document.
+                  select("executionAll");
                 }}
               >
                 <i className={`fas fa-chevron-${expandedGroups.execution ? "down" : "right"} pl-explorer-chevron`}></i>
@@ -2135,11 +2232,15 @@ const PlanDetail = (props) => {
 
         <div className="pl-explorer-content">
           <ExplorerPaneBar label={paneLabelOf(selected, planAnchorSections)} onBack={pane.openNav} />
-          {/* 总结 is routed here rather than inside renderContent -- one more
-              branch there trips the react-hooks path-count false positive. */}
+          {/* 总结 and 课程实施文件 (实施's header) are routed here rather than
+              inside renderContent -- one more branch there trips the
+              react-hooks path-count false positive. */}
           <ContentSwitch
             type={selected.type}
-            summary={<SummaryPane planId={planId} canEdit={canEditPlan} canDownload={canDownloadPlan} />}
+            panes={{
+              summary: <SummaryPane planId={planId} canEdit={canEditPlan} canDownload={canDownloadPlan} />,
+              executionAll: <ExecutionAllDocPane planId={planId} plan={plan} />,
+            }}
             render={renderContent}
           />
         </div>

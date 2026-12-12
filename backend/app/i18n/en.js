@@ -402,4 +402,5 @@ module.exports = {
   "修改学校时发生错误。": "An error occurred while updating the school.",
   "删除学校时发生错误。": "An error occurred while deleting the school.",
   "学校已删除。": "School deleted.",
+  "生成乡土课程设计 id={0} 的课程实施文件时发生错误。": "An error occurred while generating the implementation file for plan id={0}.",
 };

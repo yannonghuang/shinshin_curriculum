@@ -1056,6 +1056,50 @@ exports.renderExecutionDoc = async (req, res) => {
   }
 };
 
+// GET /api/plans/:id/execution-doc -- every 课时's 实施记录 in one .docx,
+// rendered on the fly like renderDoc/renderExecutionDoc above (nothing
+// persisted). Backs the 实施 header's 课程实施文件 panel's 下载/预览.
+exports.renderAllExecutionDoc = async (req, res) => {
+  try {
+    const plan = await Plan.findByPk(req.params.id, {
+      include: [
+        { model: TemplateVersion, as: "PlanTemplateVersion" },
+        { model: TemplateVersion, as: "ExecutionTemplateVersion" },
+      ],
+    });
+    if (!plan) {
+      return res.status(404).send({ message: `未找到乡土课程设计 id=${req.params.id}。` });
+    }
+
+    // Same visibility rule as renderDoc/findOne.
+    if (!plan.isExcellentCase && !(await canViewNonExcellentPlan(plan, req.userId))) {
+      return res.status(403).send({ message: "无权查看该乡土课程设计。" });
+    }
+
+    const buffer = await dynamicDocGenerator.generateDoc({
+      docTitle: "课程实施记录",
+      meta: dynamicDocGenerator.buildPlanMetaRows(plan.PlanTemplateVersion, plan),
+      schema: { sections: [] },
+      answers: {},
+      trailingChildren: dynamicDocGenerator.buildExecutionRecordsChildren(plan),
+      stylesXml: resolveStylesXml(plan.ExecutionTemplateVersion),
+      numberingXml: resolveNumberingXml(plan.ExecutionTemplateVersion),
+      themeXml: resolveThemeXml(plan.ExecutionTemplateVersion),
+    });
+    const fileName = `${plan.title || "乡土课程设计方案"}-课程实施记录.docx`;
+
+    res.set({
+      "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+    });
+    return res.send(buffer);
+  } catch (err) {
+    return res.status(500).send({
+      message: err.message || `生成乡土课程设计 id=${req.params.id} 的课程实施文件时发生错误。`,
+    });
+  }
+};
+
 // POST /api/plans/:id/design-doc -- multipart "file", the upload
 // counterpart to renderDoc's GET (download). Runs the same extraction
 // planDocExtract.js#extractFromFile used to do client-side in the browser
