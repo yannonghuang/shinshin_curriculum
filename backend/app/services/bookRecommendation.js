@@ -136,7 +136,7 @@ async function startRun({ userId, schoolCode, stages, fileName, books }) {
   const school = await db.school.findByPk(schoolCode);
   if (!school) throw userError("学校不存在。");
   const prov = provinceOf(school);
-  if (!prov) throw userError("无法从学校地址识别所在省份，请先完善学校地址。");
+  if (!prov) throw userError("无法从学校名称识别所在省份，请先完善学校名称。");
   const chosen = STAGE_KEYS.filter((k) => (stages || []).includes(k));
   if (chosen.length === 0) throw userError("请至少选择一个学段。");
 

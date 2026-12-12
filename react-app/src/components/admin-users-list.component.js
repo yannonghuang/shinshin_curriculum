@@ -513,7 +513,7 @@ const AdminUsersList = () => {
                 setSchoolFilter(option);
                 setPage(1);
               }}
-              placeholder={tr("按学校筛选（可按编号/名称/地址搜索）...")}
+              placeholder={tr("按学校筛选（可按名称/编号搜索）...")}
               filterOption={schoolFilterOption}
               isClearable
             />
@@ -767,11 +767,11 @@ const AdminUsersList = () => {
                     </tr>
                     <tr>
                       <th>{tr("学校名称")}</th>
-                      <td>{schoolDetail.name}</td>
+                      <td>{schoolDetail.address || "-"}</td>
                     </tr>
                     <tr>
-                      <th>{tr("地址")}</th>
-                      <td>{schoolDetail.address || "-"}</td>
+                      <th>{tr("欣欣学校名称")}</th>
+                      <td>{schoolDetail.name || "-"}</td>
                     </tr>
                   </tbody>
                 </table>

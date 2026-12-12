@@ -75,7 +75,7 @@ const en = {
   "种子教师": " Seed teachers",
   "非种子教师": "Non-seed teachers",
   "搜索": "Search",
-  "按学校筛选（可按编号/名称/地址搜索）...": "Filter by school (search by code / name / address)...",
+  "按学校筛选（可按名称/编号搜索）...": "Filter by school (search by name / code)...",
   "全部在线状态": "Any online status",
   "在线": "Online",
   "离线": "Offline",

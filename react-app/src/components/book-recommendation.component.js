@@ -407,7 +407,7 @@ const NewRunForm = ({ options, onStarted }) => {
             options={schoolOptions}
             value={school}
             onChange={pickSchool}
-            placeholder={tr("搜索学校（名称/代码/地址）")}
+            placeholder={tr("搜索学校（名称/编号）")}
             filterOption={schoolFilterOption}
             isClearable
           />
