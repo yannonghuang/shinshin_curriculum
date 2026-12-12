@@ -431,8 +431,30 @@ const buildLessonDesignTrailingChildren = (plan) => {
   return children;
 };
 
+// Every 课时's 实施记录 in one document (the 实施 header's 下载/预览 --
+// plan.controller.js#renderAllExecutionDoc): one "第N课时" Heading1 per
+// 课时, each starting on a new page, followed by that 课时's record laid out
+// against the plan's pinned 实施记录 template, exactly as the per-课时
+// 课程实施文件 renders it. Covers plannedLessonCount 课时 (or as many as
+// have a record, if that's more).
+const buildExecutionRecordsChildren = (plan) => {
+  const records = Array.isArray(plan.executionFormData) ? plan.executionFormData : [];
+  const maxRecorded = records.reduce((m, r) => Math.max(m, Number(r.index) || 0), 0);
+  const lessonCount = Math.max(plan.plannedLessonCount || 0, maxRecorded);
+  const schema = (plan.ExecutionTemplateVersion && plan.ExecutionTemplateVersion.schemaJson) || { sections: [] };
+  if (lessonCount === 0) return [plain("尚未设置预计课时")];
+  const children = [];
+  for (let i = 1; i <= lessonCount; i += 1) {
+    const record = records.find((r) => Number(r.index) === i) || {};
+    children.push(new Paragraph({ text: `第${i}课时`, heading: HeadingLevel.HEADING_1, pageBreakBefore: i > 1 }));
+    children.push(...buildSchemaChildren(schema, record));
+  }
+  return children;
+};
+
 module.exports = {
   generateDoc,
+  buildExecutionRecordsChildren,
   title,
   h1,
   h2,

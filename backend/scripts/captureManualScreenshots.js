@@ -477,8 +477,24 @@ async function run() {
     await page.waitForTimeout(300);
     await shoot(page.locator(".pl-card").first(), "lesson-file-manager");
 
+    console.log("==> plan-detail: 实施 标题 -> 课程实施文件 (全部课时)");
+    // Clicking 实施's header both toggles its group and opens the pane; it
+    // starts expanded, so this click collapses it -- which keeps the tree
+    // short enough for the shot.
+    await page.locator("button.pl-explorer-folder", { hasText: "实施" }).first().click();
+    await page.locator(".pl-card", { hasText: "课程实施文件" }).first().waitFor();
+    await page.waitForTimeout(300);
+    await page.mouse.move(5, 5);
+    {
+      const navBox = await page.locator(".pl-explorer-nav").first().boundingBox();
+      const cardBox = await page.locator(".pl-card").first().boundingBox();
+      await shoot(page, "execution-all-doc", {
+        clip: { x: navBox.x, y: navBox.y, width: cardBox.x + cardBox.width - navBox.x, height: navBox.height },
+      });
+    }
+
     console.log("==> plan-detail: 总结 (课程整体文件空间)");
-    await page.locator(".pl-explorer-leaf", { hasText: "总结" }).first().click();
+    await page.locator("button.pl-explorer-folder", { hasText: "总结" }).first().click();
     await page.waitForTimeout(500);
     await shoot(page.locator(".pl-card").first(), "plan-summary");
 

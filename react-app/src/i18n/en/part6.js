@@ -253,5 +253,8 @@ const en = {
   "删除学校「{label}」（编号 {code}）？": "Delete the school \"{label}\" (code {code})?",
   "已删除学校 {code}。": "School {code} deleted.",
   "无权限访问此页面，仅管理员可用。": "You don't have access to this page; it's for admins only.",
+  "-课程实施记录": "-implementation-records",
+  "“下载”“预览”均根据全部课时的当前实施记录实时生成（每个课时一节），不保存文件，每次都反映最新内容；预览将在新窗口中打开。": "\"Download\" and \"Preview\" are generated from the current implementation records of all lessons (one section per lesson). No file is saved, so they always show the latest content; the preview opens in a new window.",
+  "课程实施文件": "Implementation file",
 };
 export default en;
