@@ -8,7 +8,7 @@ import ReviewList, { scopeReviews } from "./review-list.component";
 import ReviewDataService from "../services/review.service";
 import LessonFileManager from "./lesson-file-manager.component";
 import AskAiMenu, { askAiPresets, basicInfoPresets } from "./ask-ai-menu.component";
-import { PLAN_THEMES, PLAN_GRADES, PLAN_SEASONS, PLAN_STATUSES, EMPTY_LESSON, currentSeason } from "../constants/plan-options";
+import { PLAN_THEMES, PLAN_GRADES, PLAN_SEASONS, PLAN_STATUSES, EMPTY_LESSON, currentSeason, planDates, effectiveEndDate } from "../constants/plan-options";
 import { consumeSkipUnsavedWarning } from "../utils/unsavedChangesGuard";
 import { registerSessionExpiryHandler, writeLocalDraft, takeLocalDraft, isDraftStale } from "../utils/sessionExpiryGuard";
 import { hasPendingReviewEdits, discardPendingReviewEdits, subscribePendingReviewEdits } from "../utils/pendingReviewEdits";
@@ -761,6 +761,45 @@ const SummaryLeaf = ({ active, onSelect }) => (
 
 // Panes routed outside renderContent (by selected.type), for the same
 // path-count reason.
+// 开始日期 (fixed by 年份/学季) and 结束日期 (the teacher may move it up to a
+// month either side of the default) -- see constants/plan-options.js#planDates.
+// Its own component: PlanDetail can't take more inline conditionals.
+const PlanDatesRow = ({ year, season, endDate, disabled, onChangeEndDate }) => {
+  const dates = planDates(year, season);
+  const end = effectiveEndDate(endDate, year, season);
+  return (
+    <div className="form-row">
+      <div className="form-group col-md-3">
+        <label>{tr("开始日期")}</label>
+        <input className="form-control" type="date" value={dates ? dates.startDate : ""} disabled readOnly />
+      </div>
+      <div className="form-group col-md-3">
+        <label>{tr("结束日期")}</label>
+        <input
+          className="form-control"
+          type="date"
+          value={end}
+          min={dates ? dates.minEndDate : undefined}
+          max={dates ? dates.maxEndDate : undefined}
+          onChange={(e) => onChangeEndDate(e.target.value)}
+          disabled={disabled || !dates}
+        />
+      </div>
+      {dates && (
+        <div className="form-group col-md-6 d-flex align-items-end">
+          <small className="form-text text-muted mb-2">
+            {tr("开始日期由年份和学季决定；结束日期默认 {end}，可在 {min} 至 {max} 之间调整。", {
+              end: dates.defaultEndDate,
+              min: dates.minEndDate,
+              max: dates.maxEndDate,
+            })}
+          </small>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const ContentSwitch = ({ type, panes, render }) => (Object.prototype.hasOwnProperty.call(panes, type) ? panes[type] : render());
 
 const paneLabelOf = (selected, anchorSections) => {
@@ -818,6 +857,7 @@ const metaFormPayload = (metaForm) => ({
   instructorName: metaForm.instructorName || null,
   year: Number(metaForm.year),
   season: metaForm.season || null,
+  endDate: effectiveEndDate(metaForm.endDate, metaForm.year, metaForm.season) || null,
   plannedLessonCount: metaForm.plannedLessonCount ? Number(metaForm.plannedLessonCount) : null,
 });
 
@@ -958,6 +998,7 @@ const PlanDetail = (props) => {
         // existed, so the select always shows a sensible value instead of
         // a blank "不限".
         season: resp.data.season || currentSeason(),
+        endDate: resp.data.endDate || "",
         plannedLessonCount: resp.data.plannedLessonCount ? String(resp.data.plannedLessonCount) : "",
       });
       setMetaDirty(false);
@@ -1559,6 +1600,13 @@ const PlanDetail = (props) => {
                 </select>
               </div>
             </div>
+            <PlanDatesRow
+              year={metaForm.year}
+              season={metaForm.season}
+              endDate={metaForm.endDate}
+              disabled={!canEditPlan}
+              onChangeEndDate={(value) => updateMetaForm({ endDate: value })}
+            />
             <div className="form-row">
               <div className="form-group col-md-4">
                 <label>{tr("学生人数")}</label>

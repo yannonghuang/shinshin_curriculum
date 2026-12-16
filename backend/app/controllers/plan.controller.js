@@ -1,4 +1,5 @@
 const { schoolLabel } = require("../services/schools");
+const { resolveEndDate, keepEndDate } = require("../services/planDates");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -169,6 +170,7 @@ exports.create = async (req, res) => {
       instructorName,
       year,
       season,
+      endDate,
       plannedLessonCount,
       planMode,
       planFormData,
@@ -200,6 +202,12 @@ exports.create = async (req, res) => {
     if (grade !== undefined && grade !== null && grade !== "" && !GRADE_OPTIONS.includes(grade)) {
       await t.rollback();
       return res.status(422).send({ message: "年级 无效。" });
+    }
+
+    const resolvedEndDate = resolveEndDate(endDate, parsedYear, season || null);
+    if (resolvedEndDate.error) {
+      await t.rollback();
+      return res.status(422).send({ message: resolvedEndDate.error });
     }
 
     if (!PLAN_MODES.includes(planMode)) {
@@ -246,6 +254,7 @@ exports.create = async (req, res) => {
         instructorName: normalizeInput(instructorName) || null,
         year: parsedYear,
         season: season || null,
+        endDate: resolvedEndDate.value,
         plannedLessonCount: parsedLessonCount,
         planMode,
         planFormData: planMode === "online" ? planFormData || {} : null,
@@ -633,6 +642,7 @@ exports.update = async (req, res) => {
       instructorName,
       year,
       season,
+      endDate,
       plannedLessonCount,
       planMode,
       planFormData,
@@ -667,6 +677,7 @@ exports.update = async (req, res) => {
       instructorName,
       year,
       season,
+      endDate,
       plannedLessonCount,
       planMode,
       planFormData,
@@ -765,6 +776,22 @@ exports.update = async (req, res) => {
         return res.status(422).send({ message: "学期 无效，必须是 秋季 或 春季。" });
       }
       payload.season = season || null;
+    }
+
+    // 结束日期 is checked against the 年份/学季 the plan will have after this
+    // save. Changing those without sending an end date keeps a stored one
+    // that still fits and otherwise falls back to the default.
+    const nextYear = payload.year !== undefined ? payload.year : data.year;
+    const nextSeason = payload.season !== undefined ? payload.season : data.season;
+    if (endDate !== undefined) {
+      const resolved = resolveEndDate(endDate, nextYear, nextSeason);
+      if (resolved.error) {
+        await t.rollback();
+        return res.status(422).send({ message: resolved.error });
+      }
+      payload.endDate = resolved.value;
+    } else if (data.endDate && (payload.year !== undefined || payload.season !== undefined)) {
+      payload.endDate = keepEndDate(data.endDate, nextYear, nextSeason);
     }
 
     if (plannedLessonCount !== undefined) {
