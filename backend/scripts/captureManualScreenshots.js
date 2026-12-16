@@ -377,6 +377,44 @@ async function captureTeacherShareShot(page) {
   });
 }
 
+// 支撑材料 mid-upload: the progress bar with its 剩余时间 estimate. The
+// upload is throttled (CDP) so the estimate has time to appear, then
+// unthrottled to finish, and the file is deleted again so the plan's
+// 支撑材料 stay as they were. Expects 课时 1 → 支撑材料 already open.
+const UPLOAD_SHOT_FILE = "课堂实录.mp4";
+async function captureUploadProgressShot(context, page) {
+  console.log("==> plan-detail: 支撑材料 上传进度 (剩余时间)");
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Network.enable");
+  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 50, downloadThroughput: -1, uploadThroughput: 40 * 1024 });
+  // Accepts "已存在，是否替换？" (a leftover from an interrupted run) and the
+  // delete confirmation below.
+  const acceptDialog = (d) => d.accept().catch(() => {});
+  page.on("dialog", acceptDialog);
+  await page.locator(".pl-fm input[type=file]:not([webkitdirectory])").first().setInputFiles({
+    name: UPLOAD_SHOT_FILE,
+    mimeType: "video/mp4",
+    buffer: Buffer.alloc(3 * 1024 * 1024, 7),
+  });
+  await page.locator(".pl-fm .alert-info", { hasText: "剩余时间：" }).first().waitFor({ timeout: 60000 });
+  await page.mouse.move(5, 5);
+  const fm = page.locator(".pl-fm").first();
+  const box = await fm.boundingBox();
+  const listTop = await fm.locator("table, .pl-fm-empty").first().boundingBox();
+  await shoot(page, "upload-progress", { clip: { x: box.x, y: box.y, width: box.width, height: (listTop ? listTop.y : box.y + 160) - box.y } });
+  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await page.locator(".pl-fm .alert-info", { hasText: "已上传" }).first().waitFor({ timeout: 120000 });
+  // The list refreshes right after the message (and clears any selection).
+  await page.waitForTimeout(1500);
+  // Delete it again: tick its row, 删除, confirm.
+  const row = page.locator(".pl-fm tr", { hasText: UPLOAD_SHOT_FILE }).first();
+  await row.locator("input[type=checkbox]").check();
+  await page.locator(".pl-fm button", { hasText: "删除" }).first().click();
+  await row.waitFor({ state: "detached", timeout: 30000 });
+  page.off("dialog", acceptDialog);
+  await cdp.detach();
+}
+
 // 学校管理 as a super-admin (so the super-only 删除 links show): the add and
 // import forms and the top of the real school list. Read-only -- nothing is
 // added, edited or deleted. Its own context, since it's a different account.
@@ -484,6 +522,7 @@ async function run() {
     await page.getByText("支撑材料", { exact: true }).first().click();
     await page.waitForTimeout(300);
     await shoot(page.locator(".pl-card").first(), "lesson-file-manager");
+    await captureUploadProgressShot(context, page);
 
     console.log("==> plan-detail: 实施 标题 -> 课程实施文件 (全部课时)");
     // Clicking 实施's header both toggles its group and opens the pane; it

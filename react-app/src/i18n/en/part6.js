@@ -262,5 +262,12 @@ const en = {
   "开始日期由年份和学季决定；结束日期默认 {end}，最多可推迟一个月（至 {max}）。": "The start date is set by the year and term. The end date defaults to {end} and can be pushed back by up to a month (to {max}).",
   "请先选择年份和学季，再设置结束日期。": "Choose the year and term before setting the end date.",
   "结束日期无效。": "Invalid end date.",
+  "不到 1 分钟": "under a minute",
+  "约 {n} 分钟": "about {n} min",
+  "约 {h} 小时 {m} 分钟": "about {h} h {m} min",
+  "上传中 {percent}%（{sent} / {total}），第 {i}/{n} 个文件": "Uploading {percent}% ({sent} / {total}), file {i} of {n}",
+  "剩余时间：{remaining}": "Time left: {remaining}",
+  "正在估算剩余时间...": "Estimating time left...",
+  "上传期间不会因超时而退出登录；请勿关闭或刷新此页面。": "You won't be logged out for inactivity while this uploads. Don't close or reload this page.",
 };
 export default en;

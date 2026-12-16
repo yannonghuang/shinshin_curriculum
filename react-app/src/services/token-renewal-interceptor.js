@@ -35,6 +35,17 @@ import clearSessionAndRedirectToLogin from "./clear-session";
 // (auth.service.js's own /api/auth/* calls) and the separate instance
 // http-common.js creates (every other service) -- since interceptors don't
 // cross between them.
+// When a token was issued (its JWT "iat", seconds), or null if unreadable.
+const issuedAt = (token) => {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const iat = JSON.parse(atob(payload)).iat;
+    return Number.isFinite(iat) ? iat : null;
+  } catch (e) {
+    return null;
+  }
+};
+
 const attachTokenRenewalInterceptor = (axiosInstance) => {
   axiosInstance.interceptors.response.use(
     (response) => {
@@ -49,9 +60,24 @@ const attachTokenRenewalInterceptor = (axiosInstance) => {
           const stored = localStorage.getItem("user");
           if (stored) {
             const user = JSON.parse(stored);
-            user.accessToken = renewedToken;
-            user.thisLogin = Math.floor(Date.now() / 1000);
-            localStorage.setItem("user", JSON.stringify(user));
+            // The server issues the renewed token when a request *arrives*,
+            // so a long request (a big upload) comes back with one older
+            // than those its session pings got meanwhile -- storing it as
+            // brand new replaced a live token with an expired one and logged
+            // the teacher out the moment the upload finished. Keep whichever
+            // was issued later, and date thisLogin by the token's real age.
+            const renewedAt = issuedAt(renewedToken);
+            const storedAt = user.accessToken ? issuedAt(user.accessToken) : null;
+            if (renewedAt === null || storedAt === null || renewedAt >= storedAt) {
+              // The token's age by the server's own clock (its Date header),
+              // so a school PC with a wrong clock doesn't skew it.
+              const nowSec = Math.floor(Date.now() / 1000);
+              const serverNow = Date.parse(headers.date || "");
+              const age = renewedAt !== null && Number.isFinite(serverNow) ? Math.max(0, Math.floor(serverNow / 1000) - renewedAt) : 0;
+              user.accessToken = renewedToken;
+              user.thisLogin = nowSec - age;
+              localStorage.setItem("user", JSON.stringify(user));
+            }
           }
         } catch (e) {
           // Corrupt/missing localStorage entry -- nothing to renew, not fatal.

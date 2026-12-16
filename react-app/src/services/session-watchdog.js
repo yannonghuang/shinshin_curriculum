@@ -113,6 +113,39 @@ export const watchPreviewWindow = (win) => {
   return win;
 };
 
+// Uploads in progress (lesson-file-manager.component.js). A teacher waiting
+// on a large upload over a slow school connection does nothing on the page,
+// and no request finishes until a whole file is through -- so the session
+// used to lapse mid-upload and the redirect to /login killed it (a 90 MB
+// folder, 2026-12). While one is open the session is renewed on schedule as
+// if the user were active, and the timeout/auto-save logout is held off.
+let activeUploads = 0;
+export const trackUpload = () => {
+  activeUploads += 1;
+  let ended = false;
+  return () => {
+    if (!ended) {
+      ended = true;
+      activeUploads -= 1;
+    }
+  };
+};
+
+// Upload progress counts as activity (throttled like any other).
+export const noteUploadProgress = () => notifyActivity();
+
+// The proxy holds a whole file before the server sees the request, so the
+// token a file is sent with must still be valid when the upload *finishes*.
+// Renewed right before each file unless it was just issued: that gives each
+// file the full session window (30 minutes in production).
+const FRESH_ENOUGH_SECONDS = 60;
+export const ensureFreshSession = async () => {
+  const user = AuthService.getCurrentUser();
+  if (!user || !user.thisLogin || !AuthService.isValid()) return;
+  if (Math.floor(Date.now() / 1000) - user.thisLogin < FRESH_ENOUGH_SECONDS) return;
+  await AuthService.ping({ timeout: PING_TIMEOUT_MS }).catch(() => {}); // a 401 is handled by the interceptor
+};
+
 const secondsUntilExpiry = (user) => {
   if (!user.thisLogin || !user.validity) return Infinity;
   return user.thisLogin + user.validity - Math.floor(Date.now() / 1000);
@@ -136,6 +169,9 @@ const startSessionWatchdog = () => {
       hadUser = true;
       if (!AuthService.isValid()) {
         clearSessionAndRedirectToLogin();
+      } else if (activeUploads > 0) {
+        // An upload is still going: keep the session alive rather than end it.
+        if (secondsUntilExpiry(user) <= autoSaveLeadSeconds(user) + CHECK_INTERVAL_MS / 1000) renew();
       } else if (secondsUntilExpiry(user) <= autoSaveLeadSeconds(user) && hasUnsavedWork()) {
         // Save while the token still works, then end the session anyway --
         // the save itself renews the token (it's a request like any other),
@@ -155,6 +191,15 @@ const startSessionWatchdog = () => {
 
   let renewing = false;
   let lastActivityCheck = 0;
+  const renew = () => {
+    if (renewing) return;
+    renewing = true;
+    AuthService.ping({ timeout: PING_TIMEOUT_MS })
+      .catch(() => {}) // a 401 is already handled by the renewal interceptor
+      .finally(() => {
+        renewing = false;
+      });
+  };
   const onActivity = () => {
     if (renewing || autoSaving) return;
     const nowMs = Date.now();
@@ -163,12 +208,7 @@ const startSessionWatchdog = () => {
     const user = AuthService.getCurrentUser();
     if (!user || !AuthService.isValid() || !user.thisLogin) return;
     if (Math.floor(Date.now() / 1000) - user.thisLogin < renewAfterSeconds(user)) return;
-    renewing = true;
-    AuthService.ping({ timeout: PING_TIMEOUT_MS })
-      .catch(() => {}) // a 401 is already handled by the renewal interceptor
-      .finally(() => {
-        renewing = false;
-      });
+    renew();
   };
   ACTIVITY_EVENTS.forEach((type) => window.addEventListener(type, onActivity, { capture: true, passive: true }));
   notifyActivity = onActivity;
