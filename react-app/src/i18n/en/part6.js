@@ -257,5 +257,10 @@ const en = {
   "“下载”“预览”均根据全部课时的当前实施记录实时生成（每个课时一节），不保存文件，每次都反映最新内容；预览将在新窗口中打开。": "\"Download\" and \"Preview\" are generated from the current implementation records of all lessons (one section per lesson). No file is saved, so they always show the latest content; the preview opens in a new window.",
   "课程实施文件": "Implementation file",
   "欣欣学校名称": "Xinxin school name",
+  "开始日期": "Start date",
+  "结束日期": "End date",
+  "开始日期由年份和学季决定；结束日期默认 {end}，可在 {min} 至 {max} 之间调整。": "The start date is set by the year and term. The end date defaults to {end} and can be moved to any day from {min} to {max}.",
+  "请先选择年份和学季，再设置结束日期。": "Choose the year and term before setting the end date.",
+  "结束日期无效。": "Invalid end date.",
 };
 export default en;

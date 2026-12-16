@@ -41,6 +41,11 @@ module.exports = (sequelize, Sequelize) => {
       plannedLessonCount: {
         type: Sequelize.INTEGER,
       },
+      // 结束日期 adjusted by the teacher; NULL = the default for year/season.
+      // 开始日期 is never stored -- see services/planDates.js.
+      endDate: {
+        type: Sequelize.DATEONLY,
+      },
       planMode: {
         type: Sequelize.ENUM("upload", "online"),
         allowNull: false,

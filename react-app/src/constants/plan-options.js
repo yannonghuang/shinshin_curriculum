@@ -32,6 +32,27 @@ export const currentSeason = () => {
   return month >= 2 && month <= 7 ? "春季" : "秋季";
 };
 
+// 开始日期 / 结束日期 from 年份 + 学季: 春季 Y runs Y-03-01 .. Y-07-01, 秋季 Y
+// runs Y-09-01 .. (Y+1)-01-01. The start is fixed; the teacher may move the
+// end up to one month either side of its default. Mirrors
+// backend/app/services/planDates.js -- keep the two in step.
+const firstOf = (y, m) => `${y}-${String(m).padStart(2, "0")}-01`;
+export const planDates = (year, season) => {
+  const y = Number(year);
+  if (!Number.isInteger(y) || y < 1900 || y > 2100) return null;
+  if (season === "春季") return { startDate: firstOf(y, 3), defaultEndDate: firstOf(y, 7), minEndDate: firstOf(y, 6), maxEndDate: firstOf(y, 8) };
+  if (season === "秋季") return { startDate: firstOf(y, 9), defaultEndDate: firstOf(y + 1, 1), minEndDate: firstOf(y, 12), maxEndDate: firstOf(y + 1, 2) };
+  return null;
+};
+
+// The end date to show/save: the teacher's own one while it fits the
+// current 年份/学季, otherwise the default.
+export const effectiveEndDate = (endDate, year, season) => {
+  const dates = planDates(year, season);
+  if (!dates) return "";
+  return endDate && endDate >= dates.minEndDate && endDate <= dates.maxEndDate ? endDate : dates.defaultEndDate;
+};
+
 export const PLAN_MODES = [
   { value: "upload", label: tr("上传文件") },
   { value: "online", label: tr("在线填写") },

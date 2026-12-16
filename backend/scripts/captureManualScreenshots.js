@@ -398,7 +398,8 @@ async function captureSchoolAdminShot(browser) {
 }
 
 async function run() {
-  const browser = await chromium.launch();
+  // --lang: date inputs follow the browser language, not the context locale.
+  const browser = await chromium.launch({ args: ["--lang=zh-CN"] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
 
   try {
@@ -467,6 +468,13 @@ async function run() {
 
     console.log("==> plan-detail: 设计/实施完成度 (标题栏)");
     await shoot(page.locator(".pl-hero").first(), "plan-completion");
+
+    console.log("==> plan-detail: 基本信息 (开始日期/结束日期)");
+    await page.locator(".pl-explorer-leaf", { hasText: "基本信息" }).first().click();
+    await page.locator('label:has-text("结束日期")').first().waitFor();
+    await page.waitForTimeout(300);
+    await page.mouse.move(5, 5);
+    await shoot(page.locator(".pl-card").first(), "plan-basic-info");
 
     console.log("==> plan-detail: 支撑材料 (文件管理器)");
     // "实施" (unlike a 课时N subgroup) also starts expanded, same as "计划" --
