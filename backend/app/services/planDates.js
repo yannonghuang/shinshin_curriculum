@@ -1,8 +1,8 @@
 // 开始日期 / 结束日期 of a plan, derived from its 年份 + 学季:
 //   春季 Y: starts Y-03-01 (fixed); ends Y-07-01 by default
 //   秋季 Y: starts Y-09-01 (fixed); ends (Y+1)-01-01 by default
-// The owning teacher may move the end date up to one month either side of
-// its default. plans.end_date stores only such an adjustment -- NULL means
+// The owning teacher may move the end date later, by up to one month (never
+// earlier than its default). plans.end_date stores only such an adjustment -- NULL means
 // the default, so a plan follows its 年份/学季 until the teacher changes it.
 // Mirrored by react-app/src/constants/plan-options.js#planDates; keep the two
 // in step.
@@ -12,8 +12,8 @@ const iso = (y, m) => `${y}-${String(m).padStart(2, "0")}-01`;
 function planDates(year, season) {
   const y = Number(year);
   if (!Number.isInteger(y)) return null;
-  if (season === "春季") return { startDate: iso(y, 3), defaultEndDate: iso(y, 7), minEndDate: iso(y, 6), maxEndDate: iso(y, 8) };
-  if (season === "秋季") return { startDate: iso(y, 9), defaultEndDate: iso(y + 1, 1), minEndDate: iso(y, 12), maxEndDate: iso(y + 1, 2) };
+  if (season === "春季") return { startDate: iso(y, 3), defaultEndDate: iso(y, 7), minEndDate: iso(y, 7), maxEndDate: iso(y, 8) };
+  if (season === "秋季") return { startDate: iso(y, 9), defaultEndDate: iso(y + 1, 1), minEndDate: iso(y + 1, 1), maxEndDate: iso(y + 1, 2) };
   return null;
 }
 

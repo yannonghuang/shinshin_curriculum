@@ -259,7 +259,7 @@ const en = {
   "欣欣学校名称": "Xinxin school name",
   "开始日期": "Start date",
   "结束日期": "End date",
-  "开始日期由年份和学季决定；结束日期默认 {end}，可在 {min} 至 {max} 之间调整。": "The start date is set by the year and term. The end date defaults to {end} and can be moved to any day from {min} to {max}.",
+  "开始日期由年份和学季决定；结束日期默认 {end}，最多可推迟一个月（至 {max}）。": "The start date is set by the year and term. The end date defaults to {end} and can be pushed back by up to a month (to {max}).",
   "请先选择年份和学季，再设置结束日期。": "Choose the year and term before setting the end date.",
   "结束日期无效。": "Invalid end date.",
 };

@@ -762,7 +762,7 @@ const SummaryLeaf = ({ active, onSelect }) => (
 // Panes routed outside renderContent (by selected.type), for the same
 // path-count reason.
 // 开始日期 (fixed by 年份/学季) and 结束日期 (the teacher may move it up to a
-// month either side of the default) -- see constants/plan-options.js#planDates.
+// month later than the default) -- see constants/plan-options.js#planDates.
 // Its own component: PlanDetail can't take more inline conditionals.
 const PlanDatesRow = ({ year, season, endDate, disabled, onChangeEndDate }) => {
   const dates = planDates(year, season);
@@ -788,9 +788,8 @@ const PlanDatesRow = ({ year, season, endDate, disabled, onChangeEndDate }) => {
       {dates && (
         <div className="form-group col-md-6 d-flex align-items-end">
           <small className="form-text text-muted mb-2">
-            {tr("开始日期由年份和学季决定；结束日期默认 {end}，可在 {min} 至 {max} 之间调整。", {
+            {tr("开始日期由年份和学季决定；结束日期默认 {end}，最多可推迟一个月（至 {max}）。", {
               end: dates.defaultEndDate,
-              min: dates.minEndDate,
               max: dates.maxEndDate,
             })}
           </small>
