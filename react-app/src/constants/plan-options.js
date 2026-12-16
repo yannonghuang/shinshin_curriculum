@@ -34,14 +34,14 @@ export const currentSeason = () => {
 
 // 开始日期 / 结束日期 from 年份 + 学季: 春季 Y runs Y-03-01 .. Y-07-01, 秋季 Y
 // runs Y-09-01 .. (Y+1)-01-01. The start is fixed; the teacher may move the
-// end up to one month either side of its default. Mirrors
+// end later by up to one month, never earlier than its default. Mirrors
 // backend/app/services/planDates.js -- keep the two in step.
 const firstOf = (y, m) => `${y}-${String(m).padStart(2, "0")}-01`;
 export const planDates = (year, season) => {
   const y = Number(year);
   if (!Number.isInteger(y) || y < 1900 || y > 2100) return null;
-  if (season === "春季") return { startDate: firstOf(y, 3), defaultEndDate: firstOf(y, 7), minEndDate: firstOf(y, 6), maxEndDate: firstOf(y, 8) };
-  if (season === "秋季") return { startDate: firstOf(y, 9), defaultEndDate: firstOf(y + 1, 1), minEndDate: firstOf(y, 12), maxEndDate: firstOf(y + 1, 2) };
+  if (season === "春季") return { startDate: firstOf(y, 3), defaultEndDate: firstOf(y, 7), minEndDate: firstOf(y, 7), maxEndDate: firstOf(y, 8) };
+  if (season === "秋季") return { startDate: firstOf(y, 9), defaultEndDate: firstOf(y + 1, 1), minEndDate: firstOf(y + 1, 1), maxEndDate: firstOf(y + 1, 2) };
   return null;
 };
 
