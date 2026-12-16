@@ -3,8 +3,9 @@ import mammoth from "mammoth/mammoth.browser";
 
 import ArtifactDataService from "../services/artifact.service";
 import FolderDataService from "../services/folder.service";
+import AuthService from "../services/auth.service";
 import { tr, LOCALE } from "../i18n";
-import { watchPreviewWindow } from "../services/session-watchdog";
+import { watchPreviewWindow, trackUpload, noteUploadProgress, ensureFreshSession } from "../services/session-watchdog";
 
 // A "mini cloud file system" for one 课时's 实施记录 file space (Google-Drive-
 // style: whole panel is the drop target, real user-created folders, list/icon
@@ -89,6 +90,58 @@ const formatBytes = (bytes) => {
   return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 };
 
+// 约剩 N 分钟 for the upload status line; null until there is a rate to go on.
+const formatRemaining = (seconds) => {
+  if (seconds === null || !Number.isFinite(seconds)) return null;
+  if (seconds < 60) return tr("不到 1 分钟");
+  if (seconds < 3600) return tr("约 {n} 分钟", { n: Math.ceil(seconds / 60) });
+  const h = Math.floor(seconds / 3600);
+  return tr("约 {h} 小时 {m} 分钟", { h, m: Math.ceil((seconds % 3600) / 60) });
+};
+
+// Bytes/second over the last RATE_WINDOW_MS of progress samples -- recent
+// enough to follow a connection that speeds up or slows down, long enough
+// not to jump with every progress event. No rate until MIN_RATE_MS of data.
+const RATE_WINDOW_MS = 20 * 1000;
+const MIN_RATE_MS = 3 * 1000;
+const uploadRate = (samples) => {
+  if (samples.length < 2) return null;
+  const last = samples[samples.length - 1];
+  const first = samples.find((s) => last.t - s.t <= RATE_WINDOW_MS) || samples[0];
+  const ms = last.t - first.t;
+  if (ms < MIN_RATE_MS) return null;
+  return ((last.sent - first.sent) * 1000) / ms;
+};
+
+// The status line under the toolbar while an upload runs: overall %, bytes,
+// which file, and the time left at the current rate.
+const UploadStatus = ({ progress }) => {
+  if (!progress) return <div className="alert alert-info py-2">{tr("上传中...")}</div>;
+  const { sent, total, fileIndex, fileCount, remainingSeconds } = progress;
+  const percent = total > 0 ? Math.min(100, Math.floor((sent * 100) / total)) : 0;
+  const remaining = formatRemaining(remainingSeconds);
+  return (
+    <div className="alert alert-info py-2">
+      <div className="d-flex flex-wrap justify-content-between small mb-1">
+        <span>
+          {tr("上传中 {percent}%（{sent} / {total}），第 {i}/{n} 个文件", {
+            percent,
+            sent: formatBytes(sent),
+            total: formatBytes(total),
+            i: Math.min(fileIndex + 1, fileCount),
+            n: fileCount,
+          })}
+        </span>
+        <span>{remaining ? tr("剩余时间：{remaining}", { remaining }) : tr("正在估算剩余时间...")}</span>
+      </div>
+      <div className="progress" style={{ height: 6 }}>
+        <div className="progress-bar" role="progressbar" style={{ width: `${percent}%` }} aria-valuenow={percent} aria-valuemin="0" aria-valuemax="100" />
+      </div>
+      <div className="small text-muted mt-1">{tr("上传期间不会因超时而退出登录；请勿关闭或刷新此页面。")}</div>
+    </div>
+  );
+};
+
 // Finds (to merge into) or creates the folder named `name` under
 // `parentFolderId`, consulting/updating `folderCache` -- a live array the
 // caller seeds from current state and this mutates in place, so collisions
@@ -107,13 +160,16 @@ const resolveFolder = async (name, parentFolderId, planId, lessonIndex, folderCa
 // endpoint, so its id/history carry over) -- declining leaves the existing
 // file untouched and skips this one. Returns the created/updated artifact, or
 // null if skipped. artifactCache is live-mutated the same way folderCache is.
-const uploadOneFile = async (file, folderId, planId, lessonIndex, artifactCache, artifactService, docCategoryLabel) => {
+// onProgress gets the bytes of this file sent so far.
+const uploadOneFile = async (file, folderId, planId, lessonIndex, artifactCache, artifactService, docCategoryLabel, onProgress) => {
+  const onUploadProgress = (e) => onProgress(Math.min(e.loaded || 0, file.size));
   const existing = artifactCache.find((a) => (a.folderId || null) === (folderId || null) && a.attachmentName === file.name);
   if (existing) {
     if (!window.confirm(tr("\"{file.name}\" 已存在，是否替换？", { "file.name": file.name }))) return null;
     const formData = new FormData();
     formData.append("file", file);
-    await artifactService.update(existing.id, formData);
+    await ensureFreshSession();
+    await artifactService.update(existing.id, formData, onUploadProgress);
     const updated = { ...existing, attachmentSize: file.size, type: (file.name.split(".").pop() || "").toLowerCase() };
     artifactCache[artifactCache.indexOf(existing)] = updated;
     return updated;
@@ -124,7 +180,8 @@ const uploadOneFile = async (file, folderId, planId, lessonIndex, artifactCache,
   formData.append("lessonIndex", lessonIndex);
   if (folderId) formData.append("folderId", folderId);
   formData.append("file", file);
-  const resp = await artifactService.create(planId, formData);
+  await ensureFreshSession();
+  const resp = await artifactService.create(planId, formData, onUploadProgress);
   const created = Array.isArray(resp.data) ? resp.data[0] : resp.data;
   artifactCache.push(created);
   return created;
@@ -258,6 +315,19 @@ const LessonFileManager = ({
   const [moveDialogFolderId, setMoveDialogFolderId] = useState(null); // picker's own current folder
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
+
+  // Closing or reloading the tab would cut the upload off. Not when the
+  // session has ended (user already cleared): that redirect must go through.
+  useEffect(() => {
+    if (!isUploading) return undefined;
+    const handleBeforeUnload = (e) => {
+      if (!AuthService.getCurrentUser()) return;
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isUploading]);
   // webkitdirectory/directory are non-standard attributes React won't
   // reliably pass through as props, so they're set on the DOM node directly.
   const setFolderInput = useCallback((node) => {
@@ -390,21 +460,44 @@ const LessonFileManager = ({
   const uploadResolvedFiles = async (toUpload) => {
     if (toUpload.length === 0) return;
     setIsUploading(true);
-    setUploadProgress(0);
+    const total = toUpload.reduce((sum, { file }) => sum + (file.size || 0), 0);
+    const fileCount = toUpload.length;
+    let done = 0; // bytes of the files already finished (or skipped)
+    const samples = [{ t: Date.now(), sent: 0 }];
+    let lastShown = 0;
+    const show = (fileIndex, sent, force) => {
+      const now = Date.now();
+      const last = samples[samples.length - 1];
+      if (sent > last.sent) samples.push({ t: now, sent });
+      while (samples.length > 2 && now - samples[1].t > RATE_WINDOW_MS) samples.shift();
+      if (!force && now - lastShown < 500) return;
+      lastShown = now;
+      const rate = uploadRate(samples);
+      setUploadProgress({ sent, total, fileIndex, fileCount, remainingSeconds: rate ? (total - sent) / rate : null });
+    };
+    show(0, 0, true);
+    // Keeps the session alive for as long as this runs (session-watchdog.js).
+    const endUpload = trackUpload();
     const artifactCache = [...artifacts];
     let uploadedCount = 0;
     try {
       for (let i = 0; i < toUpload.length; i += 1) {
         const { file, folderId } = toUpload[i];
+        const before = done;
+        const onProgress = (loaded) => {
+          noteUploadProgress();
+          show(i, before + loaded);
+        };
         // Sequential upload mirrors the existing progress-%-per-file
         // behavior; parallel uploads would need their own progress-
         // aggregation logic for no real benefit at the file counts this
         // panel sees, and would make the replace-confirm prompts pop up out
         // of order.
         // eslint-disable-next-line no-await-in-loop
-        const result = await uploadOneFile(file, folderId, planId, lessonIndex, artifactCache, artifactService, docCategoryLabel);
+        const result = await uploadOneFile(file, folderId, planId, lessonIndex, artifactCache, artifactService, docCategoryLabel, onProgress);
         if (result) uploadedCount += 1;
-        setUploadProgress(Math.round(((i + 1) * 100) / toUpload.length));
+        done += file.size || 0;
+        show(i + 1, done, true);
       }
       setMessage(
         uploadedCount === toUpload.length
@@ -414,6 +507,7 @@ const LessonFileManager = ({
     } catch (err) {
       setMessage(err?.response?.data?.message || tr("上传失败。"));
     } finally {
+      endUpload();
       setIsUploading(false);
       setTimeout(() => setUploadProgress(null), 600);
       await refreshAll();
@@ -1001,9 +1095,7 @@ const LessonFileManager = ({
         )}
 
         {message && <div className="alert alert-info py-2">{message}</div>}
-        {isUploading && (
-          <div className="alert alert-info py-2">{tr("上传中...")}{uploadProgress !== null ? `${uploadProgress}%` : ""}</div>
-        )}
+        {isUploading && <UploadStatus progress={uploadProgress} />}
 
         {childFolders.length === 0 && childArtifacts.length === 0 ? (
           <div className="pl-fm-empty">

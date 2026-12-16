@@ -72,13 +72,14 @@ class ArtifactDataService {
     });
   }
 
-  update(id, formData) {
+  update(id, formData, onUploadProgress) {
     const user = JSON.parse(localStorage.getItem("user"));
     return http.put(`/artifacts/${id}`, formData, {
       headers: {
         "content-type": "multipart/form-data",
         "x-access-token": user && user.accessToken ? user.accessToken : null,
       },
+      onUploadProgress,
     });
   }
 
