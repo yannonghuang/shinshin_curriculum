@@ -11,6 +11,14 @@ module.exports = (sequelize, Sequelize) => {
         primaryKey: true,
         autoIncrement: true,
       },
+      // 'design' = AI 设计点评标准 (the 计划); 'execution' = AI 实施点评标准
+      // (the 实施) -- see services/aiKinds.js. The newest row of a kind is
+      // that kind's active standard.
+      kind: {
+        type: Sequelize.ENUM("design", "execution"),
+        allowNull: false,
+        defaultValue: "design",
+      },
       content: {
         // { title, overview, totalScore, dimensions: [{ name, weight,
         //   description, criteria: [], levels: [{ range, descriptor }] }],

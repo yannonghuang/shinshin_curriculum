@@ -213,9 +213,13 @@ async function deleteSourceSummary({ sourceType, sourceId }) {
 
 // ---------------------------------------------------------------- retrieve
 
-async function loadCatalog(excludeCategories) {
+// onlyThemes: restrict to the topics with one of these 主题 names (any
+// category) -- e.g. the AI 实施点评标准, built only from 实施质量评价指标体系.
+async function loadCatalog(excludeCategories, onlyThemes = null) {
+  const where = excludeCategories.length ? { category: { [Op.notIn]: excludeCategories } } : {};
+  if (onlyThemes && onlyThemes.length) where.theme = { [Op.in]: onlyThemes };
   const topics = await MaterialTopic.findAll({
-    where: excludeCategories.length ? { category: { [Op.notIn]: excludeCategories } } : {},
+    where,
     include: [{ model: KnowledgeSkill, as: "Skill", required: false }],
     order: [["category", "ASC"], ["id", "ASC"]],
   });
@@ -335,8 +339,9 @@ async function buildContext({
   redact = false,
   semanticLimit = 6,
   fill = false,
+  onlyThemes = null,
 }) {
-  const { topics, sources } = await loadCatalog(excludeCategories);
+  const { topics, sources } = await loadCatalog(excludeCategories, onlyThemes);
   if (sources.length === 0) return { text: "", provenance: null, usedChunkIds: [] };
   if (redact) {
     const names = await loadPersonNames();

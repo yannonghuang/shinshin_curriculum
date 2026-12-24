@@ -12,6 +12,7 @@ const db = require("../models");
 const dashboard = require("./dashboard");
 const aiReviewStandard = require("./aiReviewStandard");
 const aiPlanEvaluation = require("./aiPlanEvaluation");
+const { kindConfig } = require("./aiKinds");
 
 const { Op } = db.Sequelize;
 const Plan = db.plan;
@@ -25,19 +26,25 @@ const timeOf = (d) => (d ? new Date(d).getTime() : null);
 // and the score match 数据看板) with its newest AI score and review, the
 // AI已点评/专家已点评 flags, and needsScore/needsReview from the same
 // current-evaluation lookup ensureEvaluation uses.
-async function listPlans(standard) {
+//
+// kind "execution" (AI 实施打分加点评): the 实施 score and 实施整体点评 AI
+// review instead; a plan with no 实施 content yet (实施完成度 0) is listed
+// but never queued -- there is nothing to judge.
+async function listPlans(standard, kind = "design") {
+  const execution = kind === "execution";
+  const { reviewSectionKey } = kindConfig(kind);
   const rows = await dashboard.buildRows({ submittedOnly: true });
   if (rows.length === 0) return [];
   const planIds = rows.map((r) => r.planId);
   const [plans, aiReviews] = await Promise.all([
     Plan.findAll({ where: { id: { [Op.in]: planIds } }, attributes: ["id", "contentVersionAt"] }),
     Review.findAll({
-      where: { planId: { [Op.in]: planIds }, reviewerType: "ai", sectionKey: null, lessonIndex: null },
+      where: { planId: { [Op.in]: planIds }, reviewerType: "ai", sectionKey: reviewSectionKey, lessonIndex: null },
       attributes: ["id", "planId", "content", "planVersionAt", "standardId", "createdAt"],
       order: [["id", "DESC"]],
     }),
   ]);
-  const current = await aiPlanEvaluation.currentEvaluations(plans, standard);
+  const current = await aiPlanEvaluation.currentEvaluations(plans, standard, kind);
   const versionOf = new Map(plans.map((p) => [Number(p.id), timeOf(p.contentVersionAt)]));
   const latestReview = new Map();
   aiReviews.forEach((r) => {
@@ -58,7 +65,7 @@ async function listPlans(standard) {
       grade: r.grade,
       theme: r.theme,
       completion: r.completion,
-      score: r.aiScore,
+      score: execution ? r.aiExecutionScore : r.aiScore,
       review: rv
         ? {
             id: rv.id,
@@ -69,29 +76,36 @@ async function listPlans(standard) {
             outdatedStandard: !standard || Number(rv.standardId) !== Number(standard.id),
           }
         : null,
-      aiReviewed: r.aiReviewed,
-      expertReviewed: r.expertReviews.count > 0,
-      needsScore: !!standard && !cur.score,
-      needsReview: !cur.review,
+      aiReviewed: execution ? r.aiExecutionReviewed : r.aiReviewed,
+      expertReviewed: execution ? r.expertExecutionReviewed : r.expertReviews.count > 0,
+      hasContent: !execution || r.completion.execution > 0,
+      // 实施 needs its standard for the review as well (no fallback).
+      needsScore: !!standard && !cur.score && (!execution || r.completion.execution > 0),
+      needsReview: !cur.review && (!execution || (!!standard && r.completion.execution > 0)),
     };
   });
 }
 
-// Process-wide batch state -- one batch at a time (a second trigger while
-// one runs just reports the running one), polled by the page.
-let job = null;
-let starting = null;
+// Process-wide batch state -- one batch at a time per kind (a second trigger
+// while one runs just reports the running one), polled by the page.
+const jobs = new Map();
+const starting = new Map();
 
-function getJobStatus() {
+function getJobStatus(kind = "design") {
+  const job = jobs.get(kind);
   if (!job) return null;
   const { promise, ...status } = job;
   return status;
 }
 
-function startBatch(options) {
-  if (job && job.running) return Promise.resolve(getJobStatus());
-  if (!starting) starting = startBatchInner(options).finally(() => (starting = null));
-  return starting;
+function startBatch({ kind = "design", ...options }) {
+  kindConfig(kind);
+  const job = jobs.get(kind);
+  if (job && job.running) return Promise.resolve(getJobStatus(kind));
+  if (!starting.has(kind)) {
+    starting.set(kind, startBatchInner({ kind, ...options }).finally(() => starting.delete(kind)));
+  }
+  return starting.get(kind);
 }
 
 // The standard is fixed at batch start, so every row a batch writes is
@@ -99,20 +113,22 @@ function startBatch(options) {
 // plans the page shows (its filters applied); of those, the ones still
 // needing a score or review are queued -- recomputed here, not trusted
 // from the page.
-async function startBatchInner({ userId, planIds }) {
-  const standard = await aiReviewStandard.getLatestStandard();
+async function startBatchInner({ kind, userId, planIds }) {
+  const cfg = kindConfig(kind);
+  const standard = await aiReviewStandard.getLatestStandard(kind);
   if (!standard) {
-    const err = new Error("尚未制定 AI 点评标准，请先在「AI 点评标准」中生成。");
+    const err = new Error(`尚未制定 ${cfg.standardName}，请先在「${cfg.standardName}」中生成。`);
     err.status = 422;
     throw err;
   }
   const wanted = new Set((planIds || []).map(Number));
-  const candidates = (await listPlans(standard)).filter((r) => wanted.has(r.planId));
+  const candidates = (await listPlans(standard, kind)).filter((r) => wanted.has(r.planId));
   const queue = candidates
     .filter((r) => r.needsScore || r.needsReview)
     .map((r) => ({ planId: r.planId, title: r.title, needsScore: r.needsScore, needsReview: r.needsReview }));
 
-  job = {
+  const job = {
+    kind,
     running: true,
     standardId: standard.id,
     total: candidates.length,
@@ -133,11 +149,12 @@ async function startBatchInner({ userId, planIds }) {
     startedAt: new Date(),
     finishedAt: null,
   };
+  jobs.set(kind, job);
   const current = job;
   if (queue.length === 0) {
     current.running = false;
     current.finishedAt = new Date();
-    return getJobStatus();
+    return getJobStatus(kind);
   }
 
   const setStep = (item, step) => {
@@ -156,7 +173,7 @@ async function startBatchInner({ userId, planIds }) {
         // ensureEvaluation re-checks under the plan's lock -- if a 请AI点评
         // click filled in a half since the preview, it isn't redone.
         const before = { score: item.needsScore, review: item.needsReview };
-        const result = await aiPlanEvaluation.ensureEvaluation(plan, { standard, userId, want: before });
+        const result = await aiPlanEvaluation.ensureEvaluation(plan, { standard, kind, userId, want: before });
         if (result.generated) {
           if (before.score && before.review) current.combined += 1;
           if (before.score) current.scored += 1;
@@ -166,7 +183,7 @@ async function startBatchInner({ userId, planIds }) {
       } catch (e) {
         current.failed += 1;
         current.errors.push({ planId: item.planId, title: item.title, message: e.message });
-        console.error(`AI 打分加点评失败（课程 #${item.planId}）:`, e.message);
+        console.error(`${cfg.scoreReviewName}失败（课程 #${item.planId}）:`, e.message);
       } finally {
         setStep(item, null);
       }
@@ -178,7 +195,7 @@ async function startBatchInner({ userId, planIds }) {
     current.finishedAt = new Date();
   });
 
-  return getJobStatus();
+  return getJobStatus(kind);
 }
 
 module.exports = { listPlans, startBatch, getJobStatus };

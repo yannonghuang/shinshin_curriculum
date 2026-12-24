@@ -3,7 +3,7 @@ import ReviewDataService from "../services/review.service";
 import AuthService from "../services/auth.service";
 import { takeLocalDraft, isDraftStale } from "../utils/sessionExpiryGuard";
 import { getPendingReviewEdit, setPendingReviewEdit, clearPendingReviewEdit, reviewPayload } from "../utils/pendingReviewEdits";
-import { aiDesignScoreText } from "../utils/aiDesignScore";
+import { aiDesignScoreText, aiScoreLabel, aiStandardLabel } from "../utils/aiDesignScore";
 import { tr, LOCALE } from "../i18n";
 
 // Migrated from shinshin's comments-list.component.js (inline textarea-submit + list-below
@@ -76,9 +76,9 @@ const AiScorePanel = ({ score: s }) => {
   return (
     <div>
       <div className="mb-2">
-        <b>{tr("AI 设计分数：{aiDesignScoreText(s)}", { "aiDesignScoreText(s)": aiDesignScoreText(s) })}</b>
+        <b>{tr("{0}：{1}", { "0": tr(aiScoreLabel(s)), "1": aiDesignScoreText(s) })}</b>
         <span className="text-muted small ml-2">
-          {tr("评分标准：")}{s.standardTitle || tr("AI 点评标准")}{tr("（#")}{s.standardId}{tr("）")}
+          {tr("评分标准：")}{s.standardTitle || tr(aiStandardLabel(s))}{tr("（#")}{s.standardId}{tr("）")}
           {s.scoredAt && tr(" · 打分于 {new Date(s.scoredAt).toLocaleString(LOCALE)}", { "new Date(s.scoredAt).toLocaleString(LOCALE)": new Date(s.scoredAt).toLocaleString(LOCALE) })}
         </span>
       </div>
@@ -181,8 +181,9 @@ const segmentKeyForReview = (review) => {
 // sectionKey, lessonIndex null) plus the segment reviews of its own section
 // -- 计划整体点评 the design segments (DESIGN_SEGMENT_KEYS), 实施整体点评 the
 // 实施记录 ones (EXECUTION_RECORD). A review appears in exactly one of the
-// two, never repeated in the other. AI reviews are plan scope only (backend
-// aiPlanEvaluation.js), so they live in 计划整体点评. Exported so
+// two, never repeated in the other. The design AI review (sectionKey null)
+// lives in 计划整体点评, the 实施 AI review (IMPLEMENTATION_OVERALL) in
+// 实施整体点评 (backend aiPlanEvaluation.js). Exported so
 // plan-detail.component.js's unseen-review flash covers exactly the reviews
 // each 整体点评 view shows.
 export const scopeReviews = (list, { sectionKey, aggregateScope, sectionLabels }) => {
@@ -782,7 +783,7 @@ const ReviewList = (props) => {
               const typeTags = (
                 <>
                   {review.reviewerType === "ai" ? (
-                    <span className="pl-tag-ai" title={[review.aiModel && tr("模型：{review.aiModel}", { "review.aiModel": review.aiModel }), review.standardId && tr("依据 AI 点评标准 #{review.standardId}", { "review.standardId": review.standardId })].filter(Boolean).join(" · ") || undefined}>
+                    <span className="pl-tag-ai" title={[review.aiModel && tr("模型：{review.aiModel}", { "review.aiModel": review.aiModel }), review.standardId && tr("依据{0} #{review.standardId}", { "0": tr(review.sectionKey === "IMPLEMENTATION_OVERALL" ? "AI 实施点评标准" : "AI 设计点评标准"), "review.standardId": review.standardId })].filter(Boolean).join(" · ") || undefined}>
                       {tr("AI点评")}
                     </span>
                   ) : review.reviewerType === "admin" ? (

@@ -236,6 +236,14 @@ const DynamicSectionFields = ({ fields, subsections, values, canEdit, onFieldCha
 // PlanDetail is big enough that one more conditional branch in it trips
 // react-hooks/rules-of-hooks' path counting into a false "hook called
 // conditionally" error, which fails the dev build.
+// 基本信息's AI已设计点评 / AI已实施点评 tags (计划整体点评 / 实施整体点评).
+const AiReviewedTags = ({ flags }) => (
+  <>
+    {flags.aiReviewed && <span className="pl-tag-ai ml-2">{tr("AI已设计点评")}</span>}
+    {flags.aiExecutionReviewed && <span className="pl-tag-ai ml-2">{tr("AI已实施点评")}</span>}
+  </>
+);
+
 const CompletionBadge = ({ completion }) =>
   completion ? (
     <span
@@ -1501,7 +1509,8 @@ const PlanDetail = (props) => {
   );
 
   const reviewFlags = {
-    aiReviewed: planReviews.some((r) => r.reviewerType === "ai"),
+    aiReviewed: planReviews.some((r) => r.reviewerType === "ai" && r.sectionKey !== "IMPLEMENTATION_OVERALL"),
+    aiExecutionReviewed: planReviews.some((r) => r.reviewerType === "ai" && r.sectionKey === "IMPLEMENTATION_OVERALL"),
     expertReviewed: expertReviews.length > 0,
     expertReviewerNames: [...new Set(expertReviews.map((r) => (r.Reviewer ? r.Reviewer.chineseName || r.Reviewer.username : tr("专家"))))],
   };
@@ -1518,7 +1527,7 @@ const PlanDetail = (props) => {
             <span className={`pl-plan-card-status status-${plan.status || "draft"}`}>
               {(PLAN_STATUSES.find((s) => s.value === plan.status) || PLAN_STATUSES[0]).label}
             </span>
-            {reviewFlags.aiReviewed && <span className="pl-tag-ai ml-2">{tr("AI已点评")}</span>}
+            <AiReviewedTags flags={reviewFlags} />
             {reviewFlags.expertReviewed && <span className="pl-tag-expert ml-2">{tr("专家已点评")}</span>}
             {reviewFlags.expertReviewed && (
               <span className="text-muted ml-2" style={{ fontSize: "12px" }}>
@@ -1923,7 +1932,9 @@ const PlanDetail = (props) => {
             embedded
             planContentVersionAt={plan.contentVersionAt}
             segmentVersionAt={plan.segmentVersionAt}
-            // No AI in 实施 for now -- AI 点评 is plan scope (计划整体点评).
+            // 请AI点评 here scores the 实施 against the AI 实施点评标准
+            // (backend aiPlanEvaluation.js, kind "execution").
+            canTriggerAi={canTriggerAiReview}
             canDiscussAi={canEditPlan}
             aiPending={aiReviewPending.implementation}
             setAiPending={(v) => setAiReviewPending((prev) => ({ ...prev, implementation: v }))}

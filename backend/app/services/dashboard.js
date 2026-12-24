@@ -57,7 +57,7 @@ async function buildRows({ submittedOnly = false, seedOnly = false } = {}) {
     if (p.planTemplateVersionId) versionIds.add(p.planTemplateVersionId);
     if (p.executionTemplateVersionId) versionIds.add(p.executionTemplateVersionId);
   });
-  const [versions, artifactSlots, scoreRows, reviewRows, standard] = await Promise.all([
+  const [versions, artifactSlots, scoreRows, reviewRows, standard, executionStandard] = await Promise.all([
     db.templateVersion.findAll({ where: { id: { [Op.in]: Array.from(versionIds) } }, attributes: ["id", "schemaJson"] }),
     // One row per (plan, 课时) that has any file -- lessonIndex null is the
     // plan-level 课程设计文件, 1..N that lesson's 支撑材料.
@@ -73,7 +73,8 @@ async function buildRows({ submittedOnly = false, seedOnly = false } = {}) {
       attributes: ["planId", "reviewerType", "sectionKey", "score", "createdAt"],
       include: [{ model: db.user, as: "Reviewer", attributes: ["username", "chineseName"], required: false }],
     }),
-    aiReviewStandard.getLatestStandard(),
+    aiReviewStandard.getLatestStandard("design"),
+    aiReviewStandard.getLatestStandard("execution"),
   ]);
 
   const schemaById = new Map(versions.map((v) => [Number(v.id), v.schemaJson]));
@@ -88,10 +89,25 @@ async function buildRows({ submittedOnly = false, seedOnly = false } = {}) {
     if (!materialLessonsByPlan.has(planId)) materialLessonsByPlan.set(planId, new Set());
     materialLessonsByPlan.get(planId).add(Number(a.lessonIndex));
   });
+  // Newest score per plan, per kind (AI 设计分数 / AI 实施分数).
   const latestScore = new Map();
+  const latestExecutionScore = new Map();
   scoreRows.forEach((s) => {
-    if (!latestScore.has(Number(s.planId))) latestScore.set(Number(s.planId), s);
+    const into = s.kind === "execution" ? latestExecutionScore : latestScore;
+    if (!into.has(Number(s.planId))) into.set(Number(s.planId), s);
   });
+  const presentScore = (s, std, p) =>
+    s
+      ? {
+          totalScore: Number(s.totalScore),
+          dimensionScores: s.dimensionScores,
+          summary: s.summary,
+          standardId: s.standardId,
+          createdAt: s.createdAt,
+          outdatedStandard: !!std && Number(s.standardId) !== Number(std.id),
+          contentChanged: timeOf(s.planVersionAt) !== timeOf(p.contentVersionAt),
+        }
+      : null;
   const reviewsByPlan = new Map();
   reviewRows.forEach((r) => {
     const key = Number(r.planId);
@@ -103,8 +119,8 @@ async function buildRows({ submittedOnly = false, seedOnly = false } = {}) {
     const id = Number(p.id);
     const teacher = p.Teacher;
     const school = teacher && teacher.School;
-    const s = latestScore.get(id);
     const reviews = reviewsByPlan.get(id) || [];
+    const isImplementation = (r) => IMPLEMENTATION_SECTION_KEYS.includes(r.sectionKey);
     const expert = reviews.filter((r) => r.reviewerType === "expert");
     const expertScores = expert.map((r) => r.score).filter((v) => v !== null && v !== undefined).map(Number);
     const reviewerNames = Array.from(
@@ -135,18 +151,12 @@ async function buildRows({ submittedOnly = false, seedOnly = false } = {}) {
         hasDesignArtifact: hasDesignArtifact.has(id),
         materialLessons: materialLessonsByPlan.get(id),
       }),
-      aiScore: s
-        ? {
-            totalScore: Number(s.totalScore),
-            dimensionScores: s.dimensionScores,
-            summary: s.summary,
-            standardId: s.standardId,
-            createdAt: s.createdAt,
-            outdatedStandard: !!standard && Number(s.standardId) !== Number(standard.id),
-            contentChanged: timeOf(s.planVersionAt) !== timeOf(p.contentVersionAt),
-          }
-        : null,
-      aiReviewed: reviews.some((r) => r.reviewerType === "ai"),
+      aiScore: presentScore(latestScore.get(id), standard, p),
+      aiExecutionScore: presentScore(latestExecutionScore.get(id), executionStandard, p),
+      // AI已点评 is the design's (计划整体点评); the 实施's own flag beside it.
+      aiReviewed: reviews.some((r) => r.reviewerType === "ai" && !isImplementation(r)),
+      aiExecutionReviewed: reviews.some((r) => r.reviewerType === "ai" && isImplementation(r)),
+      expertExecutionReviewed: expert.some(isImplementation),
       expertReviews: {
         count: expert.length,
         averageScore: expertScores.length ? round1(expertScores.reduce((a, b) => a + b, 0) / expertScores.length) : null,
@@ -195,14 +205,25 @@ const EXPORT_FIELDS = [
   { key: "aiScore", label: "AI 设计分数", width: 12, defaultOn: true, value: (r) => (r.aiScore ? r.aiScore.totalScore : "") },
   {
     key: "aiDimensions",
-    label: "AI 各维度得分",
+    label: "AI 设计各维度得分",
     width: 40,
     value: (r) =>
       r.aiScore ? (r.aiScore.dimensionScores || []).map((d) => `${d.name}：${d.score}/${d.weight}`).join("\n") : "",
   },
-  { key: "aiSummary", label: "AI 打分总结", width: 50, value: (r) => (r.aiScore ? r.aiScore.summary || "" : "") },
-  { key: "aiScoredAt", label: "AI 打分时间", width: 18, value: (r) => (r.aiScore ? dateText(r.aiScore.createdAt) : "") },
-  { key: "aiReviewed", label: "AI 已点评", width: 8, value: (r) => yesNo(r.aiReviewed) },
+  { key: "aiSummary", label: "AI 设计打分总结", width: 50, value: (r) => (r.aiScore ? r.aiScore.summary || "" : "") },
+  { key: "aiScoredAt", label: "AI 设计打分时间", width: 18, value: (r) => (r.aiScore ? dateText(r.aiScore.createdAt) : "") },
+  { key: "aiReviewed", label: "AI 已设计点评", width: 8, value: (r) => yesNo(r.aiReviewed) },
+  { key: "aiExecutionScore", label: "AI 实施分数", width: 12, value: (r) => (r.aiExecutionScore ? r.aiExecutionScore.totalScore : "") },
+  {
+    key: "aiExecutionDimensions",
+    label: "AI 实施各维度得分",
+    width: 40,
+    value: (r) =>
+      r.aiExecutionScore ? (r.aiExecutionScore.dimensionScores || []).map((d) => `${d.name}：${d.score}/${d.weight}`).join("\n") : "",
+  },
+  { key: "aiExecutionSummary", label: "AI 实施打分总结", width: 50, value: (r) => (r.aiExecutionScore ? r.aiExecutionScore.summary || "" : "") },
+  { key: "aiExecutionScoredAt", label: "AI 实施打分时间", width: 18, value: (r) => (r.aiExecutionScore ? dateText(r.aiExecutionScore.createdAt) : "") },
+  { key: "aiExecutionReviewed", label: "AI 已实施点评", width: 8, value: (r) => yesNo(r.aiExecutionReviewed) },
   // A plain number (not "12.3万") so the sheet can sum/sort it.
   { key: "aiTokensUsed", label: "AI 用量（tokens）", width: 16, defaultOn: true, value: (r) => r.aiTokensUsed },
   { key: "expertReviewCount", label: "专家点评数", width: 10, defaultOn: true, value: (r) => r.expertReviews.count },

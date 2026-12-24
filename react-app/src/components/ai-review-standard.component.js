@@ -391,13 +391,17 @@ const StandardEditor = ({ draft, onChange }) => {
   );
 };
 
-// AI 点评 -> AI 点评标准 (expert/admin only). The standard starts out
-// AI-synthesized from 学习资源库 (see backend services/aiReviewStandard.js);
+// AI 点评 -> AI 设计点评标准 / AI 实施点评标准 (expert/admin only), picked
+// by `kind` ("design" | "execution"). The standard starts out
+// AI-synthesized from 学习资源库 -- for 实施, only the 「实施质量评价指标体系」
+// materials -- (see backend services/aiReviewStandard.js);
 // experts/admins can then override it. Every override goes through a
 // structural + AI check against the same materials, and is saved as a new
 // version attributed to its operator along with the cautions they accepted.
 // The newest version is the one in effect.
-const AiReviewStandard = () => {
+const AiReviewStandard = ({ kind = "design" }) => {
+  const isExecution = kind === "execution";
+  const pageTitle = isExecution ? tr("AI 实施点评标准") : tr("AI 设计点评标准");
   const [active, setActive] = useState(null);
   const [viewed, setViewed] = useState(null); // a historical version, or null for the active one
   const [versions, setVersions] = useState([]);
@@ -421,22 +425,22 @@ const AiReviewStandard = () => {
   const editing = !!draft;
 
   const loadVersions = useCallback(() => {
-    AiReviewDataService.listVersions()
+    AiReviewDataService.listVersions(kind)
       .then((res) => setVersions(res.data))
       .catch(() => {});
-  }, []);
+  }, [kind]);
 
   const startGeneration = useCallback(() => {
     setMessage("");
     setGenerating(true);
-    AiReviewDataService.generateStandard().catch((e) => {
+    AiReviewDataService.generateStandard(kind).catch((e) => {
       setGenerating(false);
       setMessage(errorText(e));
     });
-  }, []);
+  }, [kind]);
 
   const refresh = useCallback((opts) => {
-    return AiReviewDataService.getStandard(opts)
+    return AiReviewDataService.getStandard(opts, kind)
       .then((res) => {
         const { standard: latest, generating: running, lastError } = res.data;
         // Reload history only when a new version appeared (first load, or a
@@ -459,7 +463,7 @@ const AiReviewStandard = () => {
         setLoaded(true);
         setMessage(errorText(e));
       });
-  }, [startGeneration, loadVersions]);
+  }, [startGeneration, loadVersions, kind]);
 
   useEffect(() => {
     if (allowed) refresh();
@@ -493,7 +497,7 @@ const AiReviewStandard = () => {
       setViewed(null);
       return;
     }
-    AiReviewDataService.getVersion(id)
+    AiReviewDataService.getVersion(id, kind)
       .then((res) => setViewed(res.data))
       .catch((e) => setMessage(errorText(e)));
   };
@@ -523,7 +527,7 @@ const AiReviewStandard = () => {
   const runCheck = () => {
     setMessage("");
     setChecking(true);
-    return AiReviewDataService.checkRevision(fromDraft(draft), baseId)
+    return AiReviewDataService.checkRevision(fromDraft(draft), baseId, kind)
       .then((res) => {
         setCheck({ cautions: res.data.cautions, signature: res.data.signature });
         return res.data;
@@ -555,7 +559,7 @@ const AiReviewStandard = () => {
         changeNote,
         cautions: check.cautions,
         signature: check.signature,
-      });
+      }, kind);
       setDraft(null);
       setDirty(false);
       setCheck(null);
@@ -576,13 +580,13 @@ const AiReviewStandard = () => {
     setMessage("");
     setExporting(true);
     try {
-      const resp = await AiReviewDataService.exportVersion(shown.id);
+      const resp = await AiReviewDataService.exportVersion(shown.id, kind);
       const url = window.URL.createObjectURL(
         new Blob([resp.data], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })
       );
       const link = document.createElement("a");
       link.href = url;
-      link.setAttribute("download", `AI点评标准_版本${shown.id}.docx`);
+      link.setAttribute("download", `${isExecution ? "AI实施点评标准" : "AI设计点评标准"}_版本${shown.id}.docx`);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -602,7 +606,7 @@ const AiReviewStandard = () => {
       <Prompt when={dirty} message={tr("有未保存的标准修订，确定要离开吗？")} />
 
       <div className="d-flex justify-content-between align-items-center mb-3">
-        <h4 className="mb-0">{tr("AI 点评标准")}</h4>
+        <h4 className="mb-0">{pageTitle}</h4>
         {!editing && (
           <div>
             {versions.length > 0 && (
@@ -654,7 +658,9 @@ const AiReviewStandard = () => {
       {generating && (
         <div className="alert alert-info">
           <span className="spinner-border spinner-border-sm mr-2" role="status" />
-          {tr("正在分析、综合学习资源库中的材料以生成评分标准，通常需要一到两分钟…")}
+          {isExecution
+            ? tr("正在分析、综合学习资源库「实施质量评价指标体系」中的材料以生成实施评分标准，通常需要一到两分钟…")
+            : tr("正在分析、综合学习资源库中的材料以生成评分标准，通常需要一到两分钟…")}
         </div>
       )}
 

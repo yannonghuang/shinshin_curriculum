@@ -86,7 +86,14 @@ const URL_TOGGLES = ["aiReviewed", "expertReviewed", "pending"];
 // a score and/or a review. Filtering and sorting happen here; a run is sent
 // the ids of the plans shown, and the server only processes the ones that
 // still need something (re-checked per plan), one LLM turn each.
-const AiScoreReview = () => {
+// kind: "design" (AI 设计打分加点评 -> 计划整体点评) or "execution" (AI 实施
+// 打分加点评 -> 实施整体点评, scored on 实施记录 against the AI 实施点评标准;
+// plans with no 实施记录 yet are listed but never queued).
+const AiScoreReview = ({ kind = "design" }) => {
+  const isExecution = kind === "execution";
+  const pageTitle = isExecution ? tr("AI 实施打分加点评") : tr("AI 设计打分加点评");
+  const standardName = isExecution ? tr("AI 实施点评标准") : tr("AI 设计点评标准");
+  const standardPath = isExecution ? "/ai-review/execution-standard" : "/ai-review/standard";
   const allowed = AuthService.isExpert() || AuthService.isAdmin();
   const canRun = AuthService.isAdmin();
 
@@ -138,7 +145,7 @@ const AiScoreReview = () => {
 
   const refresh = useCallback(
     (opts) =>
-      AiReviewDataService.getScoreReview(opts)
+      AiReviewDataService.getScoreReview(opts, kind)
         .then((res) => {
           setPlans(res.data.plans);
           setJob(res.data.job);
@@ -149,7 +156,7 @@ const AiScoreReview = () => {
           setLoaded(true);
           setMessage(errorText(e));
         }),
-    []
+    [kind]
   );
 
   useEffect(() => {
@@ -216,7 +223,7 @@ const AiScoreReview = () => {
   }, [plans, filters, sortKey, sortDir]);
 
   if (!allowed) {
-    return <div className="alert alert-warning">{tr("AI 打分加点评仅对专家和管理员开放。")}</div>;
+    return <div className="alert alert-warning">{tr("{0}仅对专家和管理员开放。", { "0": pageTitle })}</div>;
   }
 
   const toggleSort = (key) => {
@@ -256,7 +263,7 @@ const AiScoreReview = () => {
     )
       return;
     setMessage("");
-    AiReviewDataService.runScoreReview(pending.map((p) => p.planId))
+    AiReviewDataService.runScoreReview(pending.map((p) => p.planId), kind)
       .then((res) => setJob(res.data))
       .catch((e) => setMessage(errorText(e)))
       .then(refresh);
@@ -278,7 +285,7 @@ const AiScoreReview = () => {
   return (
     <div className="container">
       <div className="d-flex justify-content-between align-items-center mb-3">
-        <h4 className="mb-0">{tr("AI 打分加点评")}</h4>
+        <h4 className="mb-0">{pageTitle}</h4>
         {canRun && (
           <button className="btn btn-primary btn-sm" disabled={running || !standard || pending.length === 0} onClick={run}>
             {tr("开始（{pending.length} 个待处理课程）", { "pending.length": pending.length })}
@@ -286,24 +293,28 @@ const AiScoreReview = () => {
         )}
       </div>
       <p className="text-muted small">
-        {tr("每个已提交课程都有一份 AI 打分与 AI 计划整体点评，出自同一次 AI 调用，")}
+        {isExecution
+          ? tr("每个已有实施记录的已提交课程都有一份 AI 实施打分与 AI 实施整体点评，出自同一次 AI 调用，")
+          : tr("每个已提交课程都有一份 AI 设计打分与 AI 计划整体点评，出自同一次 AI 调用，")}
         {standard ? (
           <>
             {tr("依据当前生效的")}
-            <Link to="/ai-review/standard" className="mx-1">{tr("AI 点评标准（版本 #{standard.id}）", { "standard.id": standard.id })}</Link>
+            <Link to={standardPath} className="mx-1">{tr("{0}（版本 #{standard.id}）", { "0": standardName, "standard.id": standard.id })}</Link>
             {tr("（满分 {standard.totalScore}），", { "standard.totalScore": standard.totalScore })}
           </>
         ) : (
-          tr("依据当前生效的 AI 点评标准，")
+          tr("依据当前生效的{0}，", { "0": standardName })
         )}
-        {tr("并核查课程的目标一致性与完整性。打分与点评在教师或专家「请AI点评」时生成")}
+        {isExecution
+          ? tr("对照各课时实施记录与支撑材料打分，并评价教师反思质量。打分与点评在教师或专家于「实施整体点评」中「请AI点评」时生成")
+          : tr("并核查课程的目标一致性与完整性。打分与点评在教师或专家「请AI点评」时生成")}
         {canRun ? tr("，也可在此为当前显示的待处理课程统一生成（每个课程只补齐所缺的部分）。") : tr("，或由管理员统一生成。")}
         {tr("设计/实施完成度与")}<Link to="/dashboard" className="mx-1">{tr("数据看板")}</Link>{tr("一致。")}
       </p>
 
       {loaded && !standard && (
         <div className="alert alert-warning">
-          {tr("尚未制定 AI 点评标准，请先在")} <Link to="/ai-review/standard">{tr("AI 点评标准")}</Link> {tr("中生成。")}
+          {tr("尚未制定{0}，请先在", { "0": standardName })} <Link to={standardPath}>{standardName}</Link> {tr("中生成。")}
         </div>
       )}
       {message && <div className="alert alert-danger">{message}</div>}
@@ -413,7 +424,7 @@ const AiScoreReview = () => {
               <span className="ml-2">%</span>
             </div>
             <div className="form-inline mr-4 mb-2">
-              <label className="mr-2">{tr("AI 设计分数")}</label>
+              <label className="mr-2">{isExecution ? tr("AI 实施分数") : tr("AI 设计分数")}</label>
               {rangeInput("minScore", tr("不限"))}
               <span className="mx-2">{tr("至")}</span>
               {rangeInput("maxScore", tr("不限"))}
@@ -424,7 +435,7 @@ const AiScoreReview = () => {
               <button
                 type="button"
                 className={`pl-filter-toggle ${filters.pending ? "is-active" : ""}`}
-                title={tr("尚缺最新 AI 打分或 AI 点评的课程")}
+                title={isExecution ? tr("尚缺最新 AI 实施打分或 AI 实施点评的课程") : tr("尚缺最新 AI 设计打分或 AI 设计点评的课程")}
                 onClick={() => setFilter("pending")(!filters.pending)}
               >
                 {tr("待处理")}
@@ -434,7 +445,7 @@ const AiScoreReview = () => {
                 className={`pl-filter-toggle pl-filter-toggle-ai ${filters.aiReviewed ? "is-active" : ""}`}
                 onClick={() => setFilter("aiReviewed")(!filters.aiReviewed)}
               >
-                {tr("AI已点评")}
+                {isExecution ? tr("AI已实施点评") : tr("AI已设计点评")}
               </button>
               <button
                 type="button"
@@ -505,6 +516,11 @@ const AiScoreReview = () => {
                         {p.needsScore && (
                           <div>
                             <span className="badge badge-primary">{tr("待打分")}</span>
+                          </div>
+                        )}
+                        {p.hasContent === false && !s && (
+                          <div>
+                            <span className="badge badge-light">{tr("暂无实施记录")}</span>
                           </div>
                         )}
                       </td>

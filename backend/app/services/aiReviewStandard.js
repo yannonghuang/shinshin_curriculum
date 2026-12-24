@@ -22,6 +22,7 @@ const AiReviewStandard = db.aiReviewStandard;
 const llmClient = require("./llmClient");
 const knowledgeTree = require("./knowledgeTree");
 const { parseLlmJson } = require("./llmJson");
+const { kindConfig } = require("./aiKinds");
 
 const MATERIAL_BUDGET = 60000;
 
@@ -32,6 +33,42 @@ const MATERIAL_BUDGET = 60000;
 // 分课时设计), not the 实施记录 -- see aiPlanEvaluation.js.
 const STANDARD_SUBJECT = "为乡土课程设计方案（含分课时设计）制定统一的点评评分标准（评分维度、权重、评分要点、等级描述）";
 const REVISION_CHECK_SUBJECT = "审核对乡土课程点评评分标准的人工修订是否有资料依据";
+
+// AI 实施点评标准: built only from the 实施质量评价指标体系 topic (see
+// aiKinds.js#sourceThemes), whose own indicator system is the skeleton --
+// dimensions and weights kept exactly, its 示范/合格/萌芽 anchors folded
+// into each dimension's 评分要点, its 合格线/等级/降级/附加维度 rules into
+// the 评分说明. Same JSON shape as the design standard, so the editor,
+// checks, export and scoring all work unchanged.
+const EXECUTION_STANDARD_SUBJECT = "为已实施的乡土课程（依据课程实施记录与支撑材料）制定统一的实施质量点评评分标准";
+
+const EXECUTION_SYSTEM_PROMPT =
+  "你是乡土课程实施评价专家。下面是从「学习资源库」的「实施质量评价指标体系」主题中检索出的材料原文。" +
+  "请据此制定一套统一的「乡土课程 AI 实施点评评分标准」，用于依据教师的课程实施记录（各课时的实施记录与支撑材料，并对照课程设计方案中的目标）" +
+  "对已实施的乡土课程进行一致的打分与点评；标准只针对实施质量，不评价课程设计方案本身的写作质量。\n" +
+  "要求：\n" +
+  "1. 必须以材料中的实施质量评价指标体系为骨架：沿用其评分维度、维度名称、各维度分值，满分 100；不得增删、合并或改名维度，不得调整分值；\n" +
+  "2. 每个维度给出：name（材料中的维度名称）、weight（该维度分值）、description（该维度的核心问题）、" +
+  "criteria（逐条列出该维度下的全部分项指标，每条写成「分项编号 名称（分值）：评价要点；示范：…；合格：…；萌芽：…；证据来源：…」，锚点描述尽量用原文）、" +
+  "levels（4个等级：优秀/良好/合格/待改进，每级给出分数区间 range 与判定描述 descriptor；区间从 0 起连续覆盖到该维度分值，" +
+  "「合格」的下限必须等于材料中该维度的合格线；判定描述依据各分项的示范/合格/萌芽锚点概括）；\n" +
+  "3. 每个维度的 basis 用一句话说明依据了材料的哪一部分；全文不得提及任何人名、主讲人或专家；\n" +
+  "4. scoringNotes 必须包含（尽量用原文）：总分等级判定；降级/预警项；附加维度「教师反思质量」的判定方法" +
+  "（先判断方向一致性，再评示范/合格/萌芽），并说明它单独标注、不计入 100 分；" +
+  "以及证据要求：只有实施记录与支撑材料中的内容才算实施证据，课程设计方案中的计划只用于对照目标，不能当作已实施的证据；信息缺失按无证据处理；\n" +
+  "5. overview 用 2-3 句话说明评价对象、核心理念与评价方式。\n" +
+  "严格以 JSON 格式回复，不要包含其他文字或代码块标记：" +
+  '{"title": "...", "overview": "...", "totalScore": 100, "dimensions": [{"name": "...", "weight": 30, "description": "...", ' +
+  '"basis": "...", "criteria": ["..."], "levels": [{"label": "优秀", "range": "26-30", "descriptor": "..."}]}], "scoringNotes": ["..."]}';
+
+// Per kind: what retrieval is for, which topics it may draw from, and the
+// generation prompt.
+const kindSetup = (kind) => {
+  const cfg = kindConfig(kind);
+  return kind === "execution"
+    ? { cfg, subject: EXECUTION_STANDARD_SUBJECT, systemPrompt: EXECUTION_SYSTEM_PROMPT, onlyThemes: cfg.sourceThemes }
+    : { cfg, subject: STANDARD_SUBJECT, systemPrompt: SYSTEM_PROMPT, onlyThemes: null };
+};
 
 const SYSTEM_PROMPT =
   "你是乡土课程教学评价专家。下面是从「学习资源库」中检索出的材料：首先是资料中已有的评价/评分标准原文（如有），" +
@@ -57,10 +94,10 @@ const strList = (v) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
 // One canonical shape for both the AI's JSON and a human override coming in
 // from the editor -- so checks, the signature in signCheck, and rendering
 // all see exactly the same structure regardless of who produced it.
-function normalizeContent(raw) {
+function normalizeContent(raw, kind = "design") {
   const src = raw || {};
   return {
-    title: str(src.title) || "乡土课程 AI 点评评分标准",
+    title: str(src.title) || kindConfig(kind).defaultTitle,
     overview: str(src.overview),
     totalScore: 100,
     dimensions: (Array.isArray(src.dimensions) ? src.dimensions : []).map((d) => ({
@@ -81,8 +118,8 @@ function normalizeContent(raw) {
 
 const parseJsonReply = parseLlmJson;
 
-function parseStandard(raw) {
-  const content = normalizeContent(parseJsonReply(raw));
+function parseStandard(raw, kind) {
+  const content = normalizeContent(parseJsonReply(raw), kind);
   if (content.dimensions.length === 0) throw new Error("评分标准缺少评分维度");
   return content;
 }
@@ -166,13 +203,14 @@ const CHECK_SYSTEM_PROMPT =
 // The AI half of a revision check: compares the override against the version
 // it was edited from, in light of the same 学习资源库 materials the standard
 // was synthesized from, and flags changes that lack a basis in them.
-async function checkAgainstMaterials(baseContent, content) {
+async function checkAgainstMaterials(baseContent, content, kind) {
   const { text } = await knowledgeTree.buildContext({
     subject: REVISION_CHECK_SUBJECT,
     anchorKinds: ["rubric"],
     budget: MATERIAL_BUDGET,
     redact: true,
     fill: true,
+    onlyThemes: kindSetup(kind).onlyThemes,
   });
   const userContent =
     `学习资源库材料：\n\n${text || "（学习资源库暂无材料内容）"}\n\n` +
@@ -218,27 +256,29 @@ function badRequest(message) {
   return err;
 }
 
-async function findBase(baseId) {
+// `kind`, when given, must match the base's -- a revision never crosses
+// from one kind's standard to the other's.
+async function findBase(baseId, kind) {
   const base = await AiReviewStandard.findByPk(baseId);
-  if (!base) throw badRequest("找不到作为修订基础的标准版本。");
+  if (!base || (kind && base.kind !== kind)) throw badRequest("找不到作为修订基础的标准版本。");
   return base;
 }
 
-async function checkRevision({ content: rawContent, baseId }) {
-  const base = await findBase(baseId);
-  const content = normalizeContent(rawContent);
+async function checkRevision({ content: rawContent, baseId, kind }) {
+  const base = await findBase(baseId, kind);
+  const content = normalizeContent(rawContent, base.kind);
   const structural = checkStructure(content);
   // Structurally unusable -- nothing meaningful for the AI to judge yet.
   const ai = structural.some((i) => i.level === "error")
     ? null
-    : await checkAgainstMaterials(normalizeContent(base.content), content);
+    : await checkAgainstMaterials(normalizeContent(base.content, base.kind), content, base.kind);
   const cautions = { structural, ai };
   return { content, cautions, signature: signCheck(content, base.id, cautions) };
 }
 
-async function saveRevision({ content: rawContent, baseId, changeNote, cautions, signature, userId }) {
-  const base = await findBase(baseId);
-  const content = normalizeContent(rawContent);
+async function saveRevision({ content: rawContent, baseId, changeNote, cautions, signature, userId, kind }) {
+  const base = await findBase(baseId, kind);
+  const content = normalizeContent(rawContent, base.kind);
 
   let checked = cautions;
   if (!cautions || !signature || signCheck(content, base.id, cautions) !== signature) {
@@ -248,6 +288,7 @@ async function saveRevision({ content: rawContent, baseId, changeNote, cautions,
   if (blocking.length > 0) throw badRequest(blocking.map((i) => i.message).join(" "));
 
   const row = await AiReviewStandard.create({
+    kind: base.kind,
     content,
     source: "human",
     baseId: base.id,
@@ -260,20 +301,26 @@ async function saveRevision({ content: rawContent, baseId, changeNote, cautions,
   return getStandard(row.id);
 }
 
-async function generateStandardInner(userId) {
+async function generateStandardInner(kind, userId) {
+  const { cfg, subject, systemPrompt, onlyThemes } = kindSetup(kind);
   const { text, provenance } = await knowledgeTree.buildContext({
-    subject: STANDARD_SUBJECT,
+    subject,
     anchorKinds: ["rubric"],
     budget: MATERIAL_BUDGET,
     redact: true,
     fill: true,
+    onlyThemes,
   });
   if (!text) {
-    throw new Error("学习资源库中暂无可用于生成评分标准的材料内容。");
+    throw new Error(
+      onlyThemes
+        ? `学习资源库中未找到「${onlyThemes.join("」「")}」主题的材料内容，无法生成${cfg.standardName}。`
+        : "学习资源库中暂无可用于生成评分标准的材料内容。"
+    );
   }
 
   const result = await llmClient.llmChat({
-    systemPrompt: SYSTEM_PROMPT,
+    systemPrompt,
     messages: [{ role: "user", content: `学习资源库材料：\n\n${text}` }],
     maxTokens: 4096,
     temperature: 0.2,
@@ -281,12 +328,13 @@ async function generateStandardInner(userId) {
 
   let content;
   try {
-    content = parseStandard(result.text);
+    content = parseStandard(result.text, kind);
   } catch (e) {
     throw new Error(`AI 返回的评分标准格式无效：${e.message}`);
   }
 
   return AiReviewStandard.create({
+    kind,
     content,
     sourceTopicIds: provenance.topicIds,
     retrieval: provenance,
@@ -295,26 +343,28 @@ async function generateStandardInner(userId) {
   });
 }
 
-// One generation at a time, process-wide: the standard is a single global
-// artifact, so a second click while one is running just joins the in-flight
-// run instead of paying for a duplicate LLM call. lastError is surfaced by
-// getStatus so the page can show why a background run failed.
-let inFlight = null;
-let lastError = null;
+// One generation at a time per kind, process-wide: each kind's standard is a
+// single global artifact, so a second click while one is running just joins
+// the in-flight run instead of paying for a duplicate LLM call. lastError is
+// surfaced by getStatus so the page can show why a background run failed.
+const inFlight = new Map();
+const lastError = new Map();
 
-function startGeneration(userId) {
-  if (inFlight) return inFlight;
-  lastError = null;
-  inFlight = generateStandardInner(userId)
+function startGeneration(userId, kind = "design") {
+  kindConfig(kind);
+  if (inFlight.has(kind)) return inFlight.get(kind);
+  lastError.delete(kind);
+  const run = generateStandardInner(kind, userId)
     .catch((e) => {
-      lastError = e.message;
-      console.error("AI 点评标准生成失败:", e.message);
+      lastError.set(kind, e.message);
+      console.error(`${kindConfig(kind).standardName}生成失败:`, e.message);
       return null;
     })
     .finally(() => {
-      inFlight = null;
+      inFlight.delete(kind);
     });
-  return inFlight;
+  inFlight.set(kind, run);
+  return run;
 }
 
 // An AI version is presented as purely synthesized from 学习资源库 -- whoever
@@ -331,8 +381,9 @@ function present(row) {
 
 const creatorInclude = { model: db.user, as: "Creator", attributes: ["id", "username", "chineseName"], required: false };
 
-async function getLatestStandard() {
-  return present(await AiReviewStandard.findOne({ include: [creatorInclude], order: [["id", "DESC"]] }));
+// The active standard of a kind: its newest version (null if none yet).
+async function getLatestStandard(kind = "design") {
+  return present(await AiReviewStandard.findOne({ where: { kind }, include: [creatorInclude], order: [["id", "DESC"]] }));
 }
 
 async function getStandard(id) {
@@ -340,17 +391,18 @@ async function getStandard(id) {
 }
 
 // History list for the version picker -- metadata only, no content.
-async function listVersions() {
+async function listVersions(kind = "design") {
   const rows = await AiReviewStandard.findAll({
-    attributes: ["id", "source", "baseId", "changeNote", "aiModel", "createdBy", "createdAt"],
+    where: { kind },
+    attributes: ["id", "kind", "source", "baseId", "changeNote", "aiModel", "createdBy", "createdAt"],
     include: [creatorInclude],
     order: [["id", "DESC"]],
   });
   return rows.map(present);
 }
 
-function getStatus() {
-  return { generating: !!inFlight, lastError };
+function getStatus(kind = "design") {
+  return { generating: inFlight.has(kind), lastError: lastError.get(kind) || null };
 }
 
 module.exports = {

@@ -123,6 +123,7 @@ const PlansHierarchy = ({ statusFilter, excellentOnly, onFilteredCountChange }) 
   const showSubmittedToggle = showReviewFilters && AuthService.isAdmin();
   const [filterSubmitted, setFilterSubmitted] = useState(() => initialParams.get("submitted") === "1");
   const [filterAiReviewed, setFilterAiReviewed] = useState(() => initialParams.get("aiReviewed") === "1");
+  const [filterAiExecutionReviewed, setFilterAiExecutionReviewed] = useState(() => initialParams.get("aiExecutionReviewed") === "1");
   const [filterExpertReviewed, setFilterExpertReviewed] = useState(() => initialParams.get("expertReviewed") === "1");
   // 种子教师: expert/admin may narrow to seed teachers' plans -- applied
   // server-side (?seedTeacher=true), since only an admin's response carries
@@ -245,6 +246,7 @@ const PlansHierarchy = ({ statusFilter, excellentOnly, onFilteredCountChange }) 
       return (
         (!filterSubmitted || p.status === "submitted") &&
         (!filterAiReviewed || p.aiReviewed) &&
+        (!filterAiExecutionReviewed || p.aiExecutionReviewed) &&
         (!filterExpertReviewed || p.expertReviewed) &&
         (!teacherNameQuery || teacherName.includes(teacherNameQuery)) &&
         (!schoolNameQuery || schoolName.includes(schoolNameQuery)) &&
@@ -257,6 +259,7 @@ const PlansHierarchy = ({ statusFilter, excellentOnly, onFilteredCountChange }) 
     showReviewFilters,
     filterSubmitted,
     filterAiReviewed,
+    filterAiExecutionReviewed,
     filterExpertReviewed,
     filterTeacherName,
     filterSchoolName,
@@ -396,6 +399,7 @@ const PlansHierarchy = ({ statusFilter, excellentOnly, onFilteredCountChange }) 
     };
     setOrDelete("submitted", filterSubmitted ? "1" : "");
     setOrDelete("aiReviewed", filterAiReviewed ? "1" : "");
+    setOrDelete("aiExecutionReviewed", filterAiExecutionReviewed ? "1" : "");
     setOrDelete("expertReviewed", filterExpertReviewed ? "1" : "");
     setOrDelete("seed", filterSeed ? "1" : "");
     setOrDelete("teacherName", filterTeacherName);
@@ -420,6 +424,7 @@ const PlansHierarchy = ({ statusFilter, excellentOnly, onFilteredCountChange }) 
   }, [
     filterSubmitted,
     filterAiReviewed,
+    filterAiExecutionReviewed,
     filterExpertReviewed,
     filterSeed,
     filterTeacherName,
@@ -486,6 +491,7 @@ const PlansHierarchy = ({ statusFilter, excellentOnly, onFilteredCountChange }) 
   const filtersActive =
     filterSubmitted ||
     filterAiReviewed ||
+    filterAiExecutionReviewed ||
     filterExpertReviewed ||
     filterSeed ||
     !!filterTeacherName ||
@@ -495,6 +501,7 @@ const PlansHierarchy = ({ statusFilter, excellentOnly, onFilteredCountChange }) 
   const clearFilters = () => {
     setFilterSubmitted(false);
     setFilterAiReviewed(false);
+    setFilterAiExecutionReviewed(false);
     setFilterExpertReviewed(false);
     setFilterSeed(false);
     setFilterTeacherName("");
@@ -579,7 +586,14 @@ const PlansHierarchy = ({ statusFilter, excellentOnly, onFilteredCountChange }) 
             className={`pl-filter-toggle pl-filter-toggle-ai ${filterAiReviewed ? "is-active" : ""}`}
             onClick={() => setFilterAiReviewed((prev) => !prev)}
           >
-            {tr("AI已点评")}
+            {tr("AI已设计点评")}
+          </button>
+          <button
+            type="button"
+            className={`pl-filter-toggle pl-filter-toggle-ai ${filterAiExecutionReviewed ? "is-active" : ""}`}
+            onClick={() => setFilterAiExecutionReviewed((prev) => !prev)}
+          >
+            {tr("AI已实施点评")}
           </button>
           <button
             type="button"

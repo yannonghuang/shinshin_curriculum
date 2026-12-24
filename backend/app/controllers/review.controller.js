@@ -6,6 +6,7 @@ const db = require("../models");
 const Review = db.review;
 const Plan = db.plan;
 const User = db.user;
+const { Op } = db.Sequelize;
 
 const normalizeLessonIndex = (lessonIndex) => {
   if (lessonIndex === undefined || lessonIndex === null || lessonIndex === "") return null;
@@ -127,10 +128,9 @@ exports.createAiReview = async (req, res) => {
       }
     }
 
-    // AI 点评 is plan scope only (计划整体点评) -- 实施 has no AI for now.
-    if (req.body.scope === "implementation") {
-      return res.status(422).send({ message: "实施整体点评暂不提供 AI 点评。" });
-    }
+    // 计划整体点评 -> the design evaluation; 实施整体点评 -> the 实施 one
+    // (its own standard, score and review -- see aiKinds.js).
+    const kind = req.body.scope === "implementation" ? "execution" : "design";
 
     // The plan's single current AI evaluation (aiPlanEvaluation.js): when
     // its current content already has a review (and score) under the
@@ -139,9 +139,18 @@ exports.createAiReview = async (req, res) => {
     // one turn produces just what's missing. Only the review is returned --
     // its score reaches the page with the review list (attachAiScores, which
     // decides who may see it).
-    const standard = await aiReviewStandard.getLatestStandard();
+    const standard = await aiReviewStandard.getLatestStandard(kind);
+    if (kind === "execution" && !standard) {
+      return res.status(422).send({ message: "尚未制定 AI 实施点评标准，暂时无法进行实施 AI 点评。" });
+    }
+    // Same rule as AI 实施打分加点评 (aiScoreAndReview.js hasContent): there is
+    // nothing to score until some 课时 has a 实施记录 or 支撑材料.
+    if (kind === "execution" && !(await hasExecutionContent(plan))) {
+      return res.status(422).send({ message: "尚无任何课时的实施记录或支撑材料，暂时无法进行实施 AI 点评。" });
+    }
     const result = await aiPlanEvaluation.ensureEvaluation(plan, {
       standard,
+      kind,
       // Only the owner asking for it themselves has "seen" it -- one an
       // admin/expert triggered is new to the teacher and flashes for them.
       seenByTeacher: isOwner,
@@ -257,7 +266,9 @@ exports.markSeen = async (req, res) => {
 // same scope as 数据看板); peer teachers never receive an AI score.
 async function attachAiScores(planId, rows, userId) {
   const plain = rows.map((r) => r.get({ plain: true }));
-  const aiRows = plain.filter((r) => r.reviewerType === "ai" && r.lessonIndex === null && !r.sectionKey);
+  // 计划整体点评's AI reviews carry the design score, 实施整体点评's the 实施 one.
+  const kindOfRow = (r) => (!r.sectionKey ? "design" : r.sectionKey === "IMPLEMENTATION_OVERALL" ? "execution" : null);
+  const aiRows = plain.filter((r) => r.reviewerType === "ai" && r.lessonIndex === null && kindOfRow(r));
   if (!userId || aiRows.length === 0) return plain;
   const plan = await Plan.findByPk(planId, { attributes: ["teacherId", "status", "suspended"] });
   if (!plan) return plain;
@@ -273,11 +284,12 @@ async function attachAiScores(planId, rows, userId) {
   const contentById = new Map(standards.map((st) => [Number(st.id), st.content || {}]));
   const time = (d) => (d ? new Date(d).getTime() : null);
   aiRows.forEach((r) => {
-    const sameContent = scores.filter((x) => time(x.planVersionAt) === time(r.planVersionAt));
+    const sameContent = scores.filter((x) => (x.kind || "design") === kindOfRow(r) && time(x.planVersionAt) === time(r.planVersionAt));
     const s = sameContent.find((x) => Number(x.standardId) === Number(r.standardId)) || sameContent[0];
     if (s) {
       const content = contentById.get(Number(s.standardId)) || {};
       r.aiScore = {
+        kind: kindOfRow(r),
         totalScore: Number(s.totalScore),
         maxScore: content.totalScore || null,
         dimensionScores: s.dimensionScores,
@@ -291,6 +303,16 @@ async function attachAiScores(planId, rows, userId) {
   });
   return plain;
 }
+
+// Whether any 课时 has 实施 content: a 实施记录 field with a value, or a
+// 支撑材料 file (artifact with a lessonIndex).
+const hasValue = (v) =>
+  Array.isArray(v) ? v.some(hasValue) : v && typeof v === "object" ? Object.values(v).some(hasValue) : v !== null && v !== undefined && String(v).trim() !== "";
+const hasExecutionContent = async (plan) => {
+  const records = Array.isArray(plan.executionFormData) ? plan.executionFormData : [];
+  if (records.some((r) => r && hasValue(Object.entries(r).filter(([k]) => k !== "index").map(([, v]) => v)))) return true;
+  return !!(await db.artifact.findOne({ where: { planId: plan.id, lessonIndex: { [Op.ne]: null } }, attributes: ["id"] }));
+};
 
 const isAdminRequester = async (userId) => {
   const user = await User.findByPk(userId);

@@ -32,7 +32,7 @@ const ROLE_PROFILES = {
     "专家：审阅并点评教师提交的乡土课程设计（撰写专家点评、打分），参考 AI 点评，浏览课程案例与学习资源库；专家不新建课程设计。" +
     "可以主动提供的帮助：概括某份课程设计的要点、对照点评标准找出亮点与不足、起草点评意见供专家修改、比较同主题的课程案例。不要主动提出为其起草或新建课程设计。",
   admin:
-    "管理员：管理全部乡土课程设计（设为优秀案例、停用/启用、删除与回收站）、维护学习资源库和共享知识库、管理课程设计模板与教师使用手册、查看数据看板、撰写管理员点评、管理 AI 点评标准与课外读物推荐；" +
+    "管理员：管理全部乡土课程设计（设为优秀案例、停用/启用、删除与回收站）、维护学习资源库和共享知识库、管理课程设计模板与教师使用手册、查看数据看板、撰写管理员点评、管理 AI 设计/实施点评标准与课外读物推荐；" +
     "管理员不新建课程设计。可以主动提供的帮助：查询和统计课程设计（按学期、学校、状态等）、整理数据与导出、维护资源库内容、解释系统功能。不要主动提出为其起草或新建课程设计。",
   super:
     "超级管理员：拥有管理员的全部职责，另外负责用户管理（查看、修改、停用/启用、删除用户账号及其角色）。" +
@@ -75,7 +75,10 @@ const PAGE_LINKS = [
   { label: "用户管理", path: "/admin/users", roles: ["super"] },
   { label: "课外读物推荐", path: "/admin/book-recommendations", roles: ["super"] },
   { label: "模板管理", path: "/admin/templates", roles: ["admin", "super"] },
-  { label: "AI 点评标准", path: "/ai-review/standard", roles: ["expert", "admin", "super"] },
+  { label: "AI 设计点评标准", path: "/ai-review/standard", roles: ["expert", "admin", "super"] },
+  { label: "AI 设计打分加点评", path: "/ai-review/score-review", roles: ["expert", "admin", "super"] },
+  { label: "AI 实施点评标准", path: "/ai-review/execution-standard", roles: ["expert", "admin", "super"] },
+  { label: "AI 实施打分加点评", path: "/ai-review/execution-score-review", roles: ["expert", "admin", "super"] },
   { label: "学习资源库", path: "/materials", roles: null },
   { label: "教师分享", path: "/shares", roles: null },
   { label: "课程案例库", path: "/gallery", roles: null },

@@ -504,6 +504,24 @@ async function run() {
       }
     }
 
+    console.log("==> plan-detail: 实施整体点评 (AI 点评 + AI 实施分数)");
+    // Skipped when this plan has no 实施 AI review yet.
+    await page.getByText("实施整体点评", { exact: true }).first().click();
+    await page.waitForTimeout(800);
+    {
+      const card = page.locator(".pl-card", { hasText: "实施整体点评" }).first();
+      const scoreBtn = card.locator("tr.pl-review-ai-meta td button", { hasText: "/" }).first();
+      if (await scoreBtn.count()) {
+        await scoreBtn.click();
+        await page.waitForTimeout(300);
+        await page.mouse.move(5, 5);
+        await shoot(card, "ai-execution-score-row");
+        await scoreBtn.click();
+      } else {
+        console.log("    (no 实施 AI review on this plan -- skipped)");
+      }
+    }
+
     console.log("==> plan-detail: 设计/实施完成度 (标题栏)");
     await shoot(page.locator(".pl-hero").first(), "plan-completion");
 
