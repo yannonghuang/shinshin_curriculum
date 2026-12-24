@@ -8,19 +8,29 @@ module.exports = function (app) {
   });
 
   // AI 点评 is reserved to experts and admins (super included, see
-  // authJwt.isExpertOrAdmin).
+  // authJwt.isExpertOrAdmin). Two kinds (services/aiKinds.js), same routes:
+  // /api/ai-review/...           -- AI 设计点评标准 / AI 设计打分加点评
+  // /api/ai-review/execution/... -- AI 实施点评标准 / AI 实施打分加点评
   const guard = [authJwt.verifyToken, authJwt.isExpertOrAdmin];
-  app.get("/api/ai-review/standard", guard, aiReview.getStandard);
-  app.get("/api/ai-review/standard/versions", guard, aiReview.listVersions);
-  app.get("/api/ai-review/standard/versions/:id", guard, aiReview.getVersion);
-  app.get("/api/ai-review/standard/versions/:id/export", guard, aiReview.exportVersion);
-  app.post("/api/ai-review/standard/check", guard, aiReview.checkRevision);
-  app.post("/api/ai-review/standard/revisions", guard, aiReview.saveRevision);
-  app.post("/api/ai-review/standard/generate", guard, aiReview.generateStandard);
-
   // AI 打分加点评: experts read it, admins (super included, see
   // authJwt.isAdmin) can also run the batch.
-  app.get("/api/ai-review/score-review", guard, aiReview.getScoreReview);
   const adminGuard = [authJwt.verifyToken, authJwt.isAdmin];
-  app.post("/api/ai-review/score-review/run", adminGuard, aiReview.runScoreReview);
+  [
+    ["/api/ai-review", "design"],
+    ["/api/ai-review/execution", "execution"],
+  ].forEach(([base, kind]) => {
+    const setKind = (req, res, next) => {
+      req.aiKind = kind;
+      next();
+    };
+    app.get(`${base}/standard`, guard, setKind, aiReview.getStandard);
+    app.get(`${base}/standard/versions`, guard, setKind, aiReview.listVersions);
+    app.get(`${base}/standard/versions/:id`, guard, setKind, aiReview.getVersion);
+    app.get(`${base}/standard/versions/:id/export`, guard, setKind, aiReview.exportVersion);
+    app.post(`${base}/standard/check`, guard, setKind, aiReview.checkRevision);
+    app.post(`${base}/standard/revisions`, guard, setKind, aiReview.saveRevision);
+    app.post(`${base}/standard/generate`, guard, setKind, aiReview.generateStandard);
+    app.get(`${base}/score-review`, guard, setKind, aiReview.getScoreReview);
+    app.post(`${base}/score-review/run`, adminGuard, setKind, aiReview.runScoreReview);
+  });
 };

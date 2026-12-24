@@ -28,10 +28,11 @@ const sortValue = {
   lessonDesign: (r) => r.completion.lessonDesign,
   execution: (r) => r.completion.execution,
   aiScore: (r) => (r.aiScore ? r.aiScore.totalScore : null),
+  aiExecutionScore: (r) => (r.aiExecutionScore ? r.aiExecutionScore.totalScore : null),
   aiTokens: (r) => r.aiTokensUsed || 0,
 };
 
-// Unscored plans always sort last, whichever direction AI 分数 is sorted in
+// Unscored plans always sort last, whichever direction an AI 设计/实施分数 is sorted in
 // (same rule as ai-score-review.component.js).
 const compareBy = (sortKey, sortDir) => (a, b) => {
   const dir = sortDir === "asc" ? 1 : -1;
@@ -86,7 +87,7 @@ const Dashboard = () => {
   const [message, setMessage] = useState("");
   const [exporting, setExporting] = useState(false);
   const [showExportConfig, setShowExportConfig] = useState(false);
-  // planId whose AI 打分 breakdown is expanded under its row.
+  // "<planId>:design" / "<planId>:execution": whose AI 设计/实施分数 breakdown is expanded under its row.
   const [expandedScore, setExpandedScore] = useState(null);
   const [selectedExportFields, setSelectedExportFields] = useState(readStoredExportFields);
 
@@ -101,6 +102,7 @@ const Dashboard = () => {
   // "" (all) | "yes" | "no"
   const [filterSubmitted, setFilterSubmitted] = useState(() => initialParams.get("submitted") || "");
   const [filterAiReviewed, setFilterAiReviewed] = useState(() => initialParams.get("aiReviewed") === "1");
+  const [filterAiExecutionReviewed, setFilterAiExecutionReviewed] = useState(() => initialParams.get("aiExecutionReviewed") === "1");
   const [filterExpertReviewed, setFilterExpertReviewed] = useState(() => initialParams.get("expertReviewed") === "1");
   // 种子教师 -- applied server-side (GET /api/dashboard?seedTeacher=1), since
   // the rows don't carry each teacher's isSeed (an expert may filter by it but
@@ -116,6 +118,10 @@ const Dashboard = () => {
   const [filterAiScored, setFilterAiScored] = useState(() => initialParams.get("aiScored") || "");
   const [aiScoreMin, setAiScoreMin] = useState(() => initialParams.get("aiScoreMin") || "");
   const [aiScoreMax, setAiScoreMax] = useState(() => initialParams.get("aiScoreMax") || "");
+  // The same three for AI 实施分数.
+  const [filterAiExecScored, setFilterAiExecScored] = useState(() => initialParams.get("aiExecScored") || "");
+  const [aiExecScoreMin, setAiExecScoreMin] = useState(() => initialParams.get("aiExecScoreMin") || "");
+  const [aiExecScoreMax, setAiExecScoreMax] = useState(() => initialParams.get("aiExecScoreMax") || "");
   // In 万 tokens.
   const [aiTokensMin, setAiTokensMin] = useState(() => initialParams.get("aiTokensMin") || "");
   const [aiTokensMax, setAiTokensMax] = useState(() => initialParams.get("aiTokensMax") || "");
@@ -157,6 +163,7 @@ const Dashboard = () => {
     setOrDelete("theme", filterTheme);
     setOrDelete("submitted", filterSubmitted);
     setOrDelete("aiReviewed", filterAiReviewed ? "1" : "");
+    setOrDelete("aiExecutionReviewed", filterAiExecutionReviewed ? "1" : "");
     setOrDelete("expertReviewed", filterExpertReviewed ? "1" : "");
     setOrDelete("seed", filterSeed ? "1" : "");
     setOrDelete("generalMin", generalMin);
@@ -168,6 +175,9 @@ const Dashboard = () => {
     setOrDelete("aiScored", filterAiScored);
     setOrDelete("aiScoreMin", aiScoreMin);
     setOrDelete("aiScoreMax", aiScoreMax);
+    setOrDelete("aiExecScored", filterAiExecScored);
+    setOrDelete("aiExecScoreMin", aiExecScoreMin);
+    setOrDelete("aiExecScoreMax", aiExecScoreMax);
     setOrDelete("aiTokensMin", aiTokensMin);
     setOrDelete("aiTokensMax", aiTokensMax);
     setOrDelete("sort", sortKey === "school" ? "" : sortKey);
@@ -184,6 +194,7 @@ const Dashboard = () => {
     filterTheme,
     filterSubmitted,
     filterAiReviewed,
+    filterAiExecutionReviewed,
     filterExpertReviewed,
     filterSeed,
     generalMin,
@@ -195,6 +206,9 @@ const Dashboard = () => {
     filterAiScored,
     aiScoreMin,
     aiScoreMax,
+    filterAiExecScored,
+    aiExecScoreMin,
+    aiExecScoreMax,
     aiTokensMin,
     aiTokensMax,
     sortKey,
@@ -227,12 +241,16 @@ const Dashboard = () => {
     const sMin = parseBound(aiScoreMin);
     const sMax = parseBound(aiScoreMax);
     const scoreBounded = sMin !== null || sMax !== null;
+    const xMin = parseBound(aiExecScoreMin);
+    const xMax = parseBound(aiExecScoreMax);
+    const execBounded = xMin !== null || xMax !== null;
     const tMin = parseBound(aiTokensMin);
     const tMax = parseBound(aiTokensMax);
     return rows
       .filter((r) => {
         const { general, lessonDesign, execution } = r.completion;
         const score = r.aiScore ? r.aiScore.totalScore : null;
+        const execScore = r.aiExecutionScore ? r.aiExecutionScore.totalScore : null;
         return (
           (!filterTerm || termKey(r) === filterTerm) &&
           (!teacherQuery || (r.teacherName || "").toLowerCase().includes(teacherQuery)) &&
@@ -240,6 +258,7 @@ const Dashboard = () => {
           (!filterTheme || r.theme === filterTheme) &&
           (!filterSubmitted || (filterSubmitted === "yes") === r.submitted) &&
           (!filterAiReviewed || r.aiReviewed) &&
+          (!filterAiExecutionReviewed || r.aiExecutionReviewed) &&
           (!filterExpertReviewed || r.expertReviews.count > 0) &&
           (gMin === null || general >= gMin) &&
           (gMax === null || general <= gMax) &&
@@ -251,6 +270,9 @@ const Dashboard = () => {
           (filterAiScored !== "unscored" || score === null) &&
           // A score range only makes sense for scored plans.
           (!scoreBounded || (score !== null && (sMin === null || score >= sMin) && (sMax === null || score <= sMax))) &&
+          (filterAiExecScored !== "scored" || execScore !== null) &&
+          (filterAiExecScored !== "unscored" || execScore === null) &&
+          (!execBounded || (execScore !== null && (xMin === null || execScore >= xMin) && (xMax === null || execScore <= xMax))) &&
           (tMin === null || r.aiTokensUsed >= tMin * TOKENS_PER_WAN) &&
           (tMax === null || r.aiTokensUsed <= tMax * TOKENS_PER_WAN)
         );
@@ -264,6 +286,7 @@ const Dashboard = () => {
     filterTheme,
     filterSubmitted,
     filterAiReviewed,
+    filterAiExecutionReviewed,
     filterExpertReviewed,
     generalMin,
     generalMax,
@@ -274,6 +297,9 @@ const Dashboard = () => {
     filterAiScored,
     aiScoreMin,
     aiScoreMax,
+    filterAiExecScored,
+    aiExecScoreMin,
+    aiExecScoreMax,
     aiTokensMin,
     aiTokensMax,
     sortKey,
@@ -281,7 +307,7 @@ const Dashboard = () => {
   ]);
 
   // First click sorts in the column's natural direction (学校 A→Z; 是否提交
-  // 已提交 first; 完成度, AI 分数 and AI 用量 high→low); clicking the active column
+  // 已提交 first; 完成度, AI 设计/实施分数 and AI 用量 high→low); clicking the active column
   // again flips it.
   const toggleSort = (key) => {
     if (sortKey === key) {
@@ -293,6 +319,17 @@ const Dashboard = () => {
   };
   const sortIcon = (key) => (sortKey !== key ? "fa-sort text-muted" : sortDir === "asc" ? "fa-sort-up" : "fa-sort-down");
   // inputProps: the bounds' own min/max/step -- percentages and scores by default.
+  const scoredFilter = (label, value, setValue) => (
+    <div className="form-group col-md-2">
+      <label>{label}</label>
+      <select className="form-control" value={value} onChange={(e) => setValue(e.target.value)}>
+        <option value="">{tr("全部")}</option>
+        <option value="scored">{tr("已打分")}</option>
+        <option value="unscored">{tr("未打分")}</option>
+      </select>
+    </div>
+  );
+
   const rangeFilter = (label, min, setMin, max, setMax, inputProps = { min: 0, max: 100 }) => (
     <div className="form-group col-md-2">
       <label className="text-nowrap">{label}</label>
@@ -316,6 +353,7 @@ const Dashboard = () => {
     setFilterTheme("");
     setFilterSubmitted("");
     setFilterAiReviewed(false);
+    setFilterAiExecutionReviewed(false);
     setFilterExpertReviewed(false);
     setFilterSeed(false);
     setGeneralMin("");
@@ -327,6 +365,9 @@ const Dashboard = () => {
     setFilterAiScored("");
     setAiScoreMin("");
     setAiScoreMax("");
+    setFilterAiExecScored("");
+    setAiExecScoreMin("");
+    setAiExecScoreMax("");
     setAiTokensMin("");
     setAiTokensMax("");
   };
@@ -401,6 +442,8 @@ const Dashboard = () => {
   const avgExecution = avg(visibleRows.map((r) => r.completion.execution));
   const scoredRows = visibleRows.filter((r) => r.aiScore);
   const avgScore = avg(scoredRows.map((r) => r.aiScore.totalScore));
+  const execScoredRows = visibleRows.filter((r) => r.aiExecutionScore);
+  const avgExecScore = avg(execScoredRows.map((r) => r.aiExecutionScore.totalScore));
 
   return (
     <div className="container-fluid px-lg-5">
@@ -530,15 +573,10 @@ const Dashboard = () => {
         {rangeFilter(tr("总体设计完成度（%）"), generalMin, setGeneralMin, generalMax, setGeneralMax)}
         {rangeFilter(tr("分课时设计完成度（%）"), lessonMin, setLessonMin, lessonMax, setLessonMax)}
         {rangeFilter(tr("实施完成度（%）"), executionMin, setExecutionMin, executionMax, setExecutionMax)}
-        <div className="form-group col-md-2">
-          <label>{tr("AI 打分")}</label>
-          <select className="form-control" value={filterAiScored} onChange={(e) => setFilterAiScored(e.target.value)}>
-            <option value="">{tr("全部")}</option>
-            <option value="scored">{tr("已打分")}</option>
-            <option value="unscored">{tr("未打分")}</option>
-          </select>
-        </div>
+        {scoredFilter(tr("AI 设计打分"), filterAiScored, setFilterAiScored)}
         {rangeFilter(tr("AI 设计分数"), aiScoreMin, setAiScoreMin, aiScoreMax, setAiScoreMax)}
+        {scoredFilter(tr("AI 实施打分"), filterAiExecScored, setFilterAiExecScored)}
+        {rangeFilter(tr("AI 实施分数"), aiExecScoreMin, setAiExecScoreMin, aiExecScoreMax, setAiExecScoreMax)}
         {rangeFilter(tr("AI 用量（万 tokens）"), aiTokensMin, setAiTokensMin, aiTokensMax, setAiTokensMax, { min: 0, step: "any" })}
         <div className="form-group col-md-2 d-flex align-items-end">
           <button type="button" className="btn btn-link px-0" onClick={clearFilters}>
@@ -552,7 +590,14 @@ const Dashboard = () => {
           className={`pl-filter-toggle pl-filter-toggle-ai ${filterAiReviewed ? "is-active" : ""}`}
           onClick={() => setFilterAiReviewed((prev) => !prev)}
         >
-          {tr("AI已点评")}
+          {tr("AI已设计点评")}
+        </button>
+        <button
+          type="button"
+          className={`pl-filter-toggle pl-filter-toggle-ai ${filterAiExecutionReviewed ? "is-active" : ""}`}
+          onClick={() => setFilterAiExecutionReviewed((prev) => !prev)}
+        >
+          {tr("AI已实施点评")}
         </button>
         <button
           type="button"
@@ -576,8 +621,10 @@ const Dashboard = () => {
           {visibleRows.length === rows.length ? tr("共 {rows.length} 个课程", { "rows.length": rows.length }) : tr("筛选出 {visibleRows.length} / {rows.length} 个课程", { "visibleRows.length": visibleRows.length, "rows.length": rows.length })}
           {tr("，已提交 {0} 个", { "0": visibleRows.filter((r) => r.submitted).length })}
           {avgGeneral !== null && tr("，平均总体设计完成度 {avgGeneral}%，平均分课时设计完成度 {avgLessonDesign}%，平均实施完成度 {avgExecution}%", { avgGeneral, avgLessonDesign, avgExecution })}
-          {tr("，已打分 {scoredRows.length} 个", { "scoredRows.length": scoredRows.length })}
-          {avgScore !== null && tr("，AI 平均分 {avgScore}", { avgScore })}{tr("。")}
+          {tr("，AI 设计已打分 {0} 个", { "0": scoredRows.length })}
+          {avgScore !== null && tr("，AI 设计平均分 {0}", { "0": avgScore })}
+          {tr("，AI 实施已打分 {0} 个", { "0": execScoredRows.length })}
+          {avgExecScore !== null && tr("，AI 实施平均分 {0}", { "0": avgExecScore })}{tr("。")}
           <span className="text-muted ml-2" title={tr("各部分按模板字段的填写比例计算。总体设计完成度 = 基本信息 20% + 课程设计（WHY/WHAT/HOW）80%；分课时设计完成度覆盖全部课时的分课时设计，越靠前的课时权重越高（线性递减）；实施完成度覆盖全部课时，各课时权重相同，每课时 = 实施记录 50% + 支撑材料 50%（已上传任一文件即计满）")}>
             <i className="fas fa-info-circle mr-1" />
             {tr("总体设计 = 基本信息 20% + 课程设计（WHY/WHAT/HOW）80%；分课时设计 = 全部课时（靠前课时权重更高）；实施 = 全部课时的实施记录（各课时等权）")}
@@ -589,35 +636,66 @@ const Dashboard = () => {
         <thead className="thead-light">
           <tr>
             <th style={{ width: "8%" }}>{tr("教师")}</th>
-            {sortableTh("school", tr("学校"), { width: "16%" })}
-            <th>{tr("课程")}</th>
+            {sortableTh("school", tr("学校"), { width: "12%" })}
+            <th style={{ minWidth: "160px" }}>{tr("课程")}</th>
             {sortableTh("submitted", tr("是否提交"), { width: "7%" })}
             {sortableTh("general", tr("总体设计完成度"), { width: "10%" })}
             {sortableTh("lessonDesign", tr("分课时设计完成度"), { width: "10%" })}
             {sortableTh("execution", tr("实施完成度"), { width: "9%" })}
-            {sortableTh("aiScore", tr("AI 设计分数"), { width: "10%" })}
-            <th style={{ width: "13%" }}>{tr("专家点评")}</th>
+            {sortableTh("aiScore", tr("AI 设计分数"), { width: "8%" })}
+            {sortableTh("aiExecutionScore", tr("AI 实施分数"), { width: "8%" })}
+            <th style={{ width: "12%" }}>{tr("专家点评")}</th>
             {sortableTh("aiTokens", tr("AI 用量"), { width: "7%" })}
           </tr>
         </thead>
         <tbody>
           {!loaded && (
             <tr>
-              <td colSpan={10} className="text-center text-muted small">
+              <td colSpan={11} className="text-center text-muted small">
                 {tr("加载中...")}
               </td>
             </tr>
           )}
           {loaded && visibleRows.length === 0 && (
             <tr>
-              <td colSpan={10} className="text-center text-muted small">
+              <td colSpan={11} className="text-center text-muted small">
                 {tr("没有符合筛选条件的课程。")}
               </td>
             </tr>
           )}
           {visibleRows.map((r) => {
             const c = r.completion;
-            const s = r.aiScore;
+            // Which score's breakdown row is open: "<planId>:design" or
+            // "<planId>:execution" (AI 设计分数 / AI 实施分数 columns).
+            const openKind =
+              expandedScore === `${r.planId}:design` ? "design" : expandedScore === `${r.planId}:execution` ? "execution" : null;
+            const shown = openKind === "execution" ? r.aiExecutionScore : openKind === "design" ? r.aiScore : null;
+            const scoreCell = (s, kind) =>
+              s ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-link btn-sm p-0"
+                    title={tr("查看各维度打分理由")}
+                    onClick={() => setExpandedScore(openKind === kind ? null : `${r.planId}:${kind}`)}
+                  >
+                    <b className={scoreClass(s.totalScore)}>{s.totalScore}</b>
+                    <i className={`fas fa-chevron-${openKind === kind ? "up" : "down"} ml-1 small`} />
+                  </button>
+                  {s.outdatedStandard && (
+                    <div>
+                      <span className="badge badge-warning">{tr("旧标准 #{s.standardId}", { "s.standardId": s.standardId })}</span>
+                    </div>
+                  )}
+                  {s.contentChanged && (
+                    <div>
+                      <span className="badge badge-secondary">{tr("内容已修改")}</span>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <span className="text-muted">{tr("未打分")}</span>
+              );
             const er = r.expertReviews;
             return (
               <React.Fragment key={r.planId}>
@@ -644,33 +722,8 @@ const Dashboard = () => {
                   <td className="small" title={tr("{c.lessonCount} 课时", { "c.lessonCount": c.lessonCount })}>
                     <CompletionBar pct={c.execution} />
                   </td>
-                  <td className="small">
-                    {s ? (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btn-link btn-sm p-0"
-                          title={tr("查看各维度打分理由")}
-                          onClick={() => setExpandedScore(expandedScore === r.planId ? null : r.planId)}
-                        >
-                          <b className={scoreClass(s.totalScore)}>{s.totalScore}</b>
-                          <i className={`fas fa-chevron-${expandedScore === r.planId ? "up" : "down"} ml-1 small`} />
-                        </button>
-                        {s.outdatedStandard && (
-                          <div>
-                            <span className="badge badge-warning">{tr("旧标准 #{s.standardId}", { "s.standardId": s.standardId })}</span>
-                          </div>
-                        )}
-                        {s.contentChanged && (
-                          <div>
-                            <span className="badge badge-secondary">{tr("内容已修改")}</span>
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <span className="text-muted">{tr("未打分")}</span>
-                    )}
-                  </td>
+                  <td className="small">{scoreCell(r.aiScore, "design")}</td>
+                  <td className="small">{scoreCell(r.aiExecutionScore, "execution")}</td>
                   <td className="small">
                     {er.count > 0 ? (
                       <>
@@ -688,14 +741,14 @@ const Dashboard = () => {
                     {formatTokens(r.aiTokensUsed)}
                   </td>
                 </tr>
-                {/* Same breakdown as the AI 打分 page's expanded row -- shown
+                {/* Same breakdown as the AI 设计/实施打分加点评 pages' expanded row -- shown
                     here rather than linking there, since that page lists
                     submitted plans only and a draft can carry a score too. */}
-                {s && expandedScore === r.planId && (
+                {shown && (
                   <tr>
-                    <td colSpan={10} className="bg-light small">
-                      {s.summary && <p className="mb-2">{s.summary}</p>}
-                      {(s.dimensionScores || []).map((d) => (
+                    <td colSpan={11} className="bg-light small">
+                      {shown.summary && <p className="mb-2">{shown.summary}</p>}
+                      {(shown.dimensionScores || []).map((d) => (
                         <div key={d.name} className="mb-1">
                           <b>
                             {d.name}{tr("（")}{d.score}/{d.weight}
@@ -705,8 +758,12 @@ const Dashboard = () => {
                         </div>
                       ))}
                       <div className="text-muted mt-2">
-                        {tr("标准版本 #{s.standardId} · 打分时间", { "s.standardId": s.standardId })} {new Date(s.createdAt).toLocaleString(LOCALE)} ·{" "}
-                        <Link to="/ai-review/score-review">{tr("AI 打分加点评")}</Link>
+                        {tr("标准版本 #{s.standardId} · 打分时间", { "s.standardId": shown.standardId })} {new Date(shown.createdAt).toLocaleString(LOCALE)} ·{" "}
+                        {openKind === "execution" ? (
+                          <Link to="/ai-review/execution-score-review">{tr("AI 实施打分加点评")}</Link>
+                        ) : (
+                          <Link to="/ai-review/score-review">{tr("AI 设计打分加点评")}</Link>
+                        )}
                       </div>
                     </td>
                   </tr>

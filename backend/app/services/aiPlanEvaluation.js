@@ -6,13 +6,17 @@
 // (aiScoreAndReview.js): it produces just what's missing, in ONE LLM turn,
 // and nothing when the evaluation is already current.
 //
-// Plan scope only: every AI artifact (the standard, 打分, 点评) is about the
-// 计划 -- the 课程设计方案 incl. 分课时设计 -- and every AI review is filed
-// under 计划整体点评 (sectionKey null). 实施 (the per-lesson 实施记录) has
-// no AI for now. The 目标一致性与完整性核查 (planConsistency.js) is always
-// done inside that same turn rather than as a call of its own. The point is
-// token economics: the plan content, the standard and the objectives are
-// sent once per plan, whatever is asked of it.
+// Two kinds (aiKinds.js), each with its own standard, score and review:
+//   design    -- the 计划 (课程设计方案 incl. 分课时设计); review filed under
+//                计划整体点评 (sectionKey null). The 目标一致性与完整性核查
+//                (planConsistency.js) is always done inside that same turn
+//                rather than as a call of its own.
+//   execution -- the 实施 (every 课时's 实施记录 and 支撑材料, with the
+//                design's objectives to judge 目标对应 against); review filed
+//                under 实施整体点评 (IMPLEMENTATION_OVERALL). Needs its
+//                standard for the review too -- there is no fallback.
+// The point of one turn is token economics: the content and the standard are
+// sent once per plan and kind, whatever is asked of it.
 //
 // The one exception to "one turn": 请AI点评 (knowledgeTool, see
 // evaluatePlan) may pull reference material from 学习资源库 over extra tool
@@ -29,6 +33,7 @@ const { MANUAL_CATEGORY } = require("../constants/materialCategories");
 const planContext = require("./planContext");
 const planConsistency = require("./planConsistency");
 const { parseLlmJson, JSON_QUOTE_RULE } = require("./llmJson");
+const { kindConfig } = require("./aiKinds");
 
 const Review = db.review;
 const AiPlanScore = db.aiPlanScore;
@@ -84,6 +89,23 @@ const KNOWLEDGE_TOOL_HINT =
   "如果需要参考共享学习材料库中与该课程主题或所在地区相关的资料（例如同主题的其他课程案例、专家讲解等）来支撑你的点评，可以调用 search_knowledge_base 工具查询；不需要参考资料时无需调用。\n";
 
 const REVIEW_RULES = "评判只依据评分标准与课程材料，不要引入标准以外的评判依据；全文不得提及任何人名。\n";
+
+// ---- 实施 (execution) rule blocks ----
+// The evidence is what was actually done: 实施记录 and 支撑材料. The design
+// is there only for its objectives (目标对应) -- a plan of what would be done
+// is not evidence that it was.
+const EXECUTION_EVIDENCE_RULE =
+  "实施证据只能来自各课时的实施记录与支撑材料；课程设计方案只用于对照课程目标（如目标对应性），其中计划要做的内容不能当作已实施的证据。某课时没有实施记录或支撑材料，即视为该课时无实施证据。\n";
+
+const EXECUTION_SCORING_RULES =
+  "6. " + EXECUTION_EVIDENCE_RULE +
+  "7. 评分说明中的降级/预警项若被触发，须在 summary 中明确指出（各维度分数仍按标准评定）；\n" +
+  "8. summary 以「教师反思质量：示范/合格/萌芽」开头（按评分说明中附加维度的判定方法，先判断方向一致性，再评深度），并用一句话说明理由；没有教师反思内容时写「教师反思质量：萌芽（未见教师反思）」。\n";
+
+const EXECUTION_REVIEW_SECTIONS =
+  "【对照评分标准的点评】（主）：按评分标准的维度顺序逐一点评，每个维度以维度名称作小标题，依据该维度的评分要点与等级描述，指出实施记录与支撑材料中的具体亮点与不足（引用实施中的具体内容作为证据），并给出下一轮实施可操作的改进建议。缺少证据的维度说明缺少哪些证据、建议如何采集，不要臆测。正文中不要给出分数或等级。\n" +
+  "【教师反思质量】：按评分说明中附加维度的方法，说明教师反思是否对照了倡导维度（SEL、PBL探究、目标对应、融合等）、是否结合具体学生表现分析、是否提出了与理念一致的调整方向，并给出 1-2 条提升反思的具体建议。\n" +
+  "【主题与本地特色相关建议】（次，1-2条要点）：结合本课程的具体主题、年级与学校/地区，给出只针对这个主题和这个地方才成立的实施建议。\n";
 const FALLBACK_REVIEW_RULES = "全文不得提及任何人名。\n";
 
 // The standard as readable text for the prompt -- the parts a reviewer or
@@ -141,17 +163,18 @@ const loadPlan = (planId) => db.plan.findByPk(planId, { include: planIncludes })
 // plans (each needs `id` and `contentVersionAt`) under `standard` (null:
 // no standard yet -- then no score can be current, and only a fallback
 // review is).
-async function currentEvaluations(plans, standard) {
+async function currentEvaluations(plans, standard, kind = "design") {
   const out = new Map(plans.map((p) => [Number(p.id), { score: null, review: null }]));
   if (plans.length === 0) return out;
   const planIds = plans.map((p) => p.id);
   const standardId = standard ? standard.id : null;
+  const { reviewSectionKey } = kindConfig(kind);
   const [scores, reviews] = await Promise.all([
     standard
-      ? AiPlanScore.findAll({ where: { planId: { [Op.in]: planIds }, standardId }, order: [["id", "DESC"]] })
+      ? AiPlanScore.findAll({ where: { planId: { [Op.in]: planIds }, kind, standardId }, order: [["id", "DESC"]] })
       : [],
     Review.findAll({
-      where: { planId: { [Op.in]: planIds }, reviewerType: "ai", sectionKey: null, lessonIndex: null, standardId },
+      where: { planId: { [Op.in]: planIds }, reviewerType: "ai", sectionKey: reviewSectionKey, lessonIndex: null, standardId },
       order: [["id", "DESC"]],
     }),
   ]);
@@ -168,8 +191,8 @@ async function currentEvaluations(plans, standard) {
   return out;
 }
 
-async function currentEvaluation(plan, standard) {
-  return (await currentEvaluations([plan], standard)).get(Number(plan.id));
+async function currentEvaluation(plan, standard, kind) {
+  return (await currentEvaluations([plan], standard, kind)).get(Number(plan.id));
 }
 
 // One evaluation per plan at a time, process-wide: the button and the batch
@@ -178,8 +201,8 @@ async function currentEvaluation(plan, standard) {
 // and finds it current.
 const inFlight = new Map();
 
-async function withPlanLock(planId, fn) {
-  const key = Number(planId);
+async function withPlanLock(planId, kind, fn) {
+  const key = `${kind}:${Number(planId)}`;
   while (inFlight.has(key)) {
     try {
       await inFlight.get(key);
@@ -203,13 +226,15 @@ async function withPlanLock(planId, fn) {
 // is only ever produced under a standard. `want` narrows what's ensured
 // ({ score, review }, both by default); the rest of `opts` goes to
 // evaluatePlan (seenByTeacher, userId, knowledgeTool).
-async function ensureEvaluation(plan, { standard, want = { score: true, review: true }, ...opts }) {
-  return withPlanLock(plan.id, async () => {
-    const cur = await currentEvaluation(plan, standard);
+async function ensureEvaluation(plan, { standard, kind = "design", want = { score: true, review: true }, ...opts }) {
+  kindConfig(kind);
+  if (kind === "execution" && !standard) throw new Error("尚未制定 AI 实施点评标准，请先在「AI 实施点评标准」中生成。");
+  return withPlanLock(plan.id, kind, async () => {
+    const cur = await currentEvaluation(plan, standard, kind);
     const score = !!want.score && !!standard && !cur.score;
     const review = !!want.review && !cur.review;
     if (!score && !review) return { ...cur, generated: false };
-    const made = await evaluatePlan(plan, { ...opts, score, review, standard, givenScore: cur.score });
+    const made = await evaluatePlan(plan, { ...opts, kind, score, review, standard, givenScore: cur.score });
     return { score: made.score || cur.score, review: made.review || cur.review, generated: true };
   });
 }
@@ -225,13 +250,13 @@ async function ensureEvaluation(plan, { standard, want = { score: true, review: 
 // thread out from under them (same rule as the
 // 20261002000000-ai-evaluation-dedup migration).
 
-async function pruneOldScores(planId, keepId, transaction) {
-  await AiPlanScore.destroy({ where: { planId, id: { [Op.ne]: keepId } }, transaction });
+async function pruneOldScores(planId, kind, keepId, transaction) {
+  await AiPlanScore.destroy({ where: { planId, kind, id: { [Op.ne]: keepId } }, transaction });
 }
 
-async function pruneOldReviews(planId, keepId, transaction) {
+async function pruneOldReviews(planId, sectionKey, keepId, transaction) {
   const old = await Review.findAll({
-    where: { planId, reviewerType: "ai", sectionKey: null, lessonIndex: null, id: { [Op.ne]: keepId } },
+    where: { planId, reviewerType: "ai", sectionKey, lessonIndex: null, id: { [Op.ne]: keepId } },
     attributes: ["id"],
     transaction,
   });
@@ -283,7 +308,8 @@ function reconcileScore(standardContent, parsed) {
 
 // Tasks are numbered in the order they appear, so the prompt reads the same
 // shape whether it asks for one, two or three of them.
-function buildSystemPrompt({ score, review, std, consistency, givenScore, withHistory, knowledgeTool }) {
+function buildSystemPrompt({ kind = "design", score, review, std, consistency, givenScore, withHistory, knowledgeTool }) {
+  const execution = kind === "execution";
   const tasks = [];
   if (consistency) tasks.push("目标一致性与完整性核查");
   if (score) tasks.push("逐维度打分");
@@ -292,7 +318,9 @@ function buildSystemPrompt({ score, review, std, consistency, givenScore, withHi
   const heading = (name) => `【${numerals[tasks.indexOf(name)]}、${name}】`;
 
   const parts = [
-    `你是乡土课程评价专家。${std ? "请严格依据给定的「乡土课程 AI 点评评分标准」，" : "请"}对给出的乡土课程设计方案（含分课时设计）在同一次回复中完成：${tasks.join("、")}。\n`,
+    execution
+      ? `你是乡土课程实施评价专家。请严格依据给定的「乡土课程 AI 实施点评评分标准」，对给出的乡土课程的实施情况（各课时的实施记录与支撑材料，并对照课程设计方案中的目标）在同一次回复中完成：${tasks.join("、")}。\n${EXECUTION_EVIDENCE_RULE}`
+      : `你是乡土课程评价专家。${std ? "请严格依据给定的「乡土课程 AI 点评评分标准」，" : "请"}对给出的乡土课程设计方案（含分课时设计）在同一次回复中完成：${tasks.join("、")}。\n`,
   ];
   // The findings are always written out as JSON first, even when only a
   // review is asked for: a check the model only "does in its head" was
@@ -307,12 +335,14 @@ function buildSystemPrompt({ score, review, std, consistency, givenScore, withHi
     );
   }
   if (score) {
-    parts.push(`${heading("逐维度打分")}要求：\n${SCORING_RULES}${consistency ? SCORING_CONSISTENCY_RULE : ""}`);
+    parts.push(
+      `${heading("逐维度打分")}要求：\n${SCORING_RULES}${consistency ? SCORING_CONSISTENCY_RULE : ""}${execution ? EXECUTION_SCORING_RULES : ""}`
+    );
   }
   if (review) {
     const lines = [
       `${heading("文字点评")}用中文，${std ? "400-800" : "200-500"}字，使用如下标题分部分撰写：\n` +
-        (std ? REVIEW_SECTIONS : FALLBACK_REVIEW_SECTIONS) +
+        (execution ? EXECUTION_REVIEW_SECTIONS : std ? REVIEW_SECTIONS : FALLBACK_REVIEW_SECTIONS) +
         (consistency ? CONSISTENCY_REVIEW_SECTION : ""),
     ];
     if (score) lines.push("点评对各维度优劣的判断必须与本次打分一致。\n");
@@ -393,20 +423,39 @@ function parseReply(text, { score, review }) {
 // review shouldn't just repeat). A turn that scores sees neither.
 async function evaluatePlan(
   plan,
-  { score = false, review = false, standard, seenByTeacher = false, userId = null, knowledgeTool = false, givenScore: given = null }
+  {
+    kind = "design",
+    score = false,
+    review = false,
+    standard,
+    seenByTeacher = false,
+    userId = null,
+    knowledgeTool = false,
+    givenScore: given = null,
+  }
 ) {
   if (!score && !review) throw new Error("evaluatePlan: nothing to do");
+  const execution = kind === "execution";
+  const cfg = kindConfig(kind);
   const useTool = knowledgeTool && review;
-  if (score && !standard) throw new Error("尚未制定 AI 点评标准，请先在「AI 点评标准」中生成。");
-  // The 计划 only: the online design form incl. 分课时设计, or -- for an
-  // upload-mode plan -- its uploaded design files.
-  const artifacts = plan.planFormData ? [] : await Artifact.findAll({ where: { planId: plan.id, lessonIndex: null } });
-  const contentText = await planContext.buildPlanContentText(plan, null, artifacts);
+  if ((score || execution) && !standard) throw new Error(`尚未制定 ${cfg.standardName}，请先在「${cfg.standardName}」中生成。`);
+  let contentText;
+  if (execution) {
+    // The 实施: the design (for its objectives) plus every 课时's 实施记录
+    // and 支撑材料.
+    contentText = await planContext.buildWholePlanContentText(plan);
+  } else {
+    // The 计划 only: the online design form incl. 分课时设计, or -- for an
+    // upload-mode plan -- its uploaded design files.
+    const artifacts = plan.planFormData ? [] : await Artifact.findAll({ where: { planId: plan.id, lessonIndex: null } });
+    contentText = await planContext.buildPlanContentText(plan, null, artifacts);
+  }
 
   const reviewOnly = review && !score;
   const givenScore = reviewOnly ? given : null;
   const history = reviewOnly ? await planContext.buildReviewHistoryText(plan.id) : "";
-  const consistency = planConsistency.inputText(plan);
+  // The 目标一致性与完整性核查 is about the design itself.
+  const consistency = execution ? null : planConsistency.inputText(plan);
 
   const preamble = [standard && standardText(standard), givenScore && scoreText(givenScore), consistency].filter(Boolean);
   const userContent = `${preamble.length ? `${preamble.join("\n\n")}\n\n` : ""}课程材料：\n${contentText}${history}`;
@@ -418,6 +467,7 @@ async function evaluatePlan(
 
   const request = {
     systemPrompt: buildSystemPrompt({
+      kind,
       score,
       review,
       std: standard,
@@ -470,6 +520,7 @@ async function evaluatePlan(
       out.score = await AiPlanScore.create(
         {
           planId: plan.id,
+          kind,
           standardId: standard.id,
           ...scoreFields,
           aiModel: result.model,
@@ -478,7 +529,7 @@ async function evaluatePlan(
         },
         { transaction }
       );
-      await pruneOldScores(plan.id, out.score.id, transaction);
+      await pruneOldScores(plan.id, kind, out.score.id, transaction);
     }
     if (review) {
       out.review = await Review.create(
@@ -487,7 +538,7 @@ async function evaluatePlan(
           lessonIndex: null,
           reviewerType: "ai",
           reviewerId: null,
-          sectionKey: null, // 计划整体点评
+          sectionKey: cfg.reviewSectionKey, // 计划整体点评 / 实施整体点评
           score: null,
           content: parsedReply.review,
           aiModel: result.model,
@@ -497,7 +548,7 @@ async function evaluatePlan(
         },
         { transaction }
       );
-      await pruneOldReviews(plan.id, out.review.id, transaction);
+      await pruneOldReviews(plan.id, cfg.reviewSectionKey, out.review.id, transaction);
     }
     return out;
   });

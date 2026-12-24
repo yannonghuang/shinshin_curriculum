@@ -509,14 +509,19 @@ exports.findAll = async (req, res) => {
     const reviewRows = planIds.length
       ? await Review.findAll({
           where: { planId: { [Op.in]: planIds }, reviewerType: { [Op.in]: ["ai", "expert"] }, status: "submitted" },
-          attributes: ["planId", "reviewerType"],
+          attributes: ["planId", "reviewerType", "sectionKey"],
         })
       : [];
-    const aiReviewedIds = new Set(reviewRows.filter((r) => r.reviewerType === "ai").map((r) => r.planId));
+    // AI已设计点评 (计划整体点评, sectionKey null) / AI已实施点评
+    // (实施整体点评, IMPLEMENTATION_OVERALL) -- see aiKinds.js.
+    const aiRows = reviewRows.filter((r) => r.reviewerType === "ai");
+    const aiReviewedIds = new Set(aiRows.filter((r) => r.sectionKey !== "IMPLEMENTATION_OVERALL").map((r) => r.planId));
+    const aiExecutionReviewedIds = new Set(aiRows.filter((r) => r.sectionKey === "IMPLEMENTATION_OVERALL").map((r) => r.planId));
     const expertReviewedIds = new Set(reviewRows.filter((r) => r.reviewerType === "expert").map((r) => r.planId));
     data.rows = data.rows.map((row) => {
       const plain = row.get({ plain: true });
       plain.aiReviewed = aiReviewedIds.has(plain.id);
+      plain.aiExecutionReviewed = aiExecutionReviewedIds.has(plain.id);
       plain.expertReviewed = expertReviewedIds.has(plain.id);
       if (myReviewStats) plain.myReviews = myReviewStats.get(plain.id) || null;
       return plain;

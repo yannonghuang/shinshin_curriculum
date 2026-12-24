@@ -188,10 +188,17 @@ class App extends Component {
                     </a>
                     <div className="dropdown-menu" aria-labelledby="aiReviewDropdown">
                       <Link to="/ai-review/standard" className="dropdown-item">
-                        {tr("AI 点评标准")}
+                        {tr("AI 设计点评标准")}
                       </Link>
                       <Link to="/ai-review/score-review" className="dropdown-item">
-                        {tr("AI 打分加点评")}
+                        {tr("AI 设计打分加点评")}
+                      </Link>
+                      <div className="dropdown-divider" />
+                      <Link to="/ai-review/execution-standard" className="dropdown-item">
+                        {tr("AI 实施点评标准")}
+                      </Link>
+                      <Link to="/ai-review/execution-score-review" className="dropdown-item">
+                        {tr("AI 实施打分加点评")}
                       </Link>
                     </div>
                   </li>
@@ -278,10 +285,14 @@ class App extends Component {
             <Route exact path="/admin/users" component={AdminUsersList} />
             <Route exact path="/admin/schools" component={AdminSchools} />
             <Route exact path="/admin/templates" component={TemplateAdmin} />
-            <Route exact path="/ai-review/standard" component={AiReviewStandard} />
+            {/* key: the design and 实施 pages share a component, so remount
+                it when switching between them rather than reuse its state. */}
+            <Route exact path="/ai-review/standard" render={() => <AiReviewStandard key="design" kind="design" />} />
+            <Route exact path="/ai-review/execution-standard" render={() => <AiReviewStandard key="execution" kind="execution" />} />
             {/* The former AI 打分 page is now part of AI 打分加点评. */}
             <Redirect exact from="/ai-review/scores" to="/ai-review/score-review" />
-            <Route exact path="/ai-review/score-review" component={AiScoreReview} />
+            <Route exact path="/ai-review/score-review" render={() => <AiScoreReview key="design" kind="design" />} />
+            <Route exact path="/ai-review/execution-score-review" render={() => <AiScoreReview key="execution" kind="execution" />} />
             <Route exact path="/dashboard" component={Dashboard} />
             <Route exact path={["/admin/book-recommendations", "/admin/book-recommendations/:id"]} component={BookRecommendation} />
             <Route exact path="/plans" component={PlansList} />

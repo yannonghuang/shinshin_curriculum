@@ -15,6 +15,13 @@ module.exports = (sequelize, Sequelize) => {
         type: Sequelize.BIGINT,
         allowNull: false,
       },
+      // 'design' or 'execution' -- the same as its standard's kind. A plan
+      // carries one current score of each kind.
+      kind: {
+        type: Sequelize.ENUM("design", "execution"),
+        allowNull: false,
+        defaultValue: "design",
+      },
       standardId: {
         type: Sequelize.BIGINT,
         allowNull: false,
