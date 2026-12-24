@@ -11,7 +11,8 @@
 //                   with no online form counts as complete once a design
 //                   file exists)
 //   分课时设计完成度 (lessonDesign) -- per 课时, share of the template's
-//     per-lesson fields answered, weighted over 预计课时 (see below)
+//     per-lesson fields answered, averaged evenly over 预计课时 (every
+//     lesson counts the same)
 //   实施完成度 (execution) -- per 课时, 实施记录 50% + 支撑材料 50%:
 //     实施记录   -- share of the pinned lesson_execution template's fields
 //                   answered in executionFormData (an uploaded 课程实施文件
@@ -21,12 +22,6 @@
 //                   against)
 //     averaged evenly over 预计课时 (lessons are taught and recorded one by
 //     one, so every lesson counts the same)
-//
-// Within 分课时设计, lessons weigh linearly less the later they come: with n
-// 课时, 课时1 weighs n, 课时2 n-1, ... 课时n 1 (normalized) -- e.g. 4 课时:
-// 40%/30%/20%/10%. The nearer lessons are the ones a teacher works on
-// first, so a plan whose first lessons are filled in counts as further
-// along than one with only its last lessons done.
 //
 // Field-based rather than character-count-based so a long answer in one box
 // can't make up for ten empty ones, and schema-driven (whichever template
@@ -87,14 +82,12 @@ const lessonCountOf = (plan) => {
   return plan.plannedLessonCount || lessons.length || 0;
 };
 
-// Linearly decaying lesson weights, see the header: 课时i weighs
-// (count - i + 1) / (1 + 2 + ... + count).
-const weightedOverLessons = (count, ratioForLesson) => {
+// Every 课时 weighs the same: the mean of ratioForLesson over 课时 1..count.
+const averageOverLessons = (count, ratioForLesson) => {
   if (count <= 0) return 0;
-  const total = (count * (count + 1)) / 2;
   let sum = 0;
-  for (let i = 1; i <= count; i += 1) sum += ((count - i + 1) / total) * ratioForLesson(i);
-  return sum;
+  for (let i = 1; i <= count; i += 1) sum += ratioForLesson(i);
+  return sum / count;
 };
 
 // `plan` is a plain plan row; `planSchema`/`executionSchema` are the pinned
@@ -121,7 +114,7 @@ function computeCompletion(plan, { planSchema, executionSchema, hasDesignArtifac
   // No per-lesson template -> the freeform 标题/内容 pair dynamicDocGenerator
   // falls back to.
   const lessonKeys = lessonSchema ? Array.from(collectFieldKeys(lessonSchema)) : ["title", "content"];
-  const lessonDesign = weightedOverLessons(lessonCount, (i) =>
+  const lessonDesign = averageOverLessons(lessonCount, (i) =>
     fillRatioForKeys(lessonKeys, lessons.find((l) => Number(l.index) === i))
   );
 
@@ -131,10 +124,7 @@ function computeCompletion(plan, { planSchema, executionSchema, hasDesignArtifac
     const materials = materialLessons.has(i) ? 1 : 0;
     return EXECUTION_WEIGHTS.record * record + EXECUTION_WEIGHTS.materials * materials;
   };
-  const execution =
-    lessonCount > 0
-      ? Array.from({ length: lessonCount }, (_, k) => executionForLesson(k + 1)).reduce((a, b) => a + b, 0) / lessonCount
-      : 0;
+  const execution = averageOverLessons(lessonCount, executionForLesson);
 
   const general = GENERAL_WEIGHTS.basic * basic + GENERAL_WEIGHTS.design * design;
   const pct = (n) => Math.round(n * 100);
