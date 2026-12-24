@@ -139,10 +139,10 @@ const en = {
     ", avg. overall design {avgGeneral}%, avg. lesson design {avgLessonDesign}%, avg. implementation {avgExecution}%",
   "，已打分 {scoredRows.length} 个": ", {scoredRows.length} scored ",
   "，AI 平均分 {avgScore}": ", AI average {avgScore}",
-  "各部分按模板字段的填写比例计算。总体设计完成度 = 基本信息 20% + 课程设计（WHY/WHAT/HOW）80%；分课时设计完成度覆盖全部课时的分课时设计，各课时权重相同；实施完成度覆盖全部课时，各课时权重相同，每课时 = 实施记录 50% + 支撑材料 50%（已上传任一文件即计满）":
-    "Each part is the share of template fields filled in. Overall design = basic info 20% + course design (WHY/WHAT/HOW) 80%. Lesson design covers every lesson's design, each lesson weighted equally. Implementation covers every lesson equally; each lesson = implementation record 50% + supporting materials 50% (any uploaded file counts as full).",
-  "总体设计 = 基本信息 20% + 课程设计（WHY/WHAT/HOW）80%；分课时设计 = 全部课时的分课时设计（各课时等权）；实施 = 全部课时的实施记录（各课时等权）":
-    " Overall design = basic info 20% + course design (WHY/WHAT/HOW) 80%; lesson design = all lessons' designs (equal weight); implementation = all lessons' records (equal weight)",
+  "完成度只看填写了多少（按模板字段的填写比例计算），与 AI 打分无关；AI 打分是把全部课时的内容放在一起整体评价，不按课时分摊分数。总体设计完成度 = 基本信息 20% + 课程设计（WHY/WHAT/HOW）80%；分课时设计完成度 = 各课时分课时设计填写比例的平均值；实施完成度 = 各课时实施填写比例的平均值，每课时 = 实施记录 50% + 支撑材料 50%（已上传任一文件即计满）":
+    "Completion only measures how much is filled in (share of template fields) and has nothing to do with AI scoring; AI scoring evaluates all lessons together as a whole and does not split the score by lesson. Overall design = basic info 20% + course design (WHY/WHAT/HOW) 80%; lesson design = average fill rate of each lesson's design; implementation = average fill rate of each lesson, each lesson = implementation record 50% + supporting materials 50% (any uploaded file counts as full).",
+  "完成度（填写比例，与 AI 打分无关）：总体设计 = 基本信息 20% + 课程设计（WHY/WHAT/HOW）80%；分课时设计 = 各课时填写比例的平均值；实施 = 各课时实施记录与支撑材料填写比例的平均值":
+    " Completion (fill rate, unrelated to AI scoring): overall design = basic info 20% + course design (WHY/WHAT/HOW) 80%; lesson design = average fill rate across lessons; implementation = average fill rate of records and materials across lessons",
   "是否提交": "Submitted",
   "专家点评": "Expert reviews",
   "优秀案例": "Exemplary",
