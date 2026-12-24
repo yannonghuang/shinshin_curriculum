@@ -139,10 +139,10 @@ const en = {
     ", avg. overall design {avgGeneral}%, avg. lesson design {avgLessonDesign}%, avg. implementation {avgExecution}%",
   "，已打分 {scoredRows.length} 个": ", {scoredRows.length} scored ",
   "，AI 平均分 {avgScore}": ", AI average {avgScore}",
-  "各部分按模板字段的填写比例计算。总体设计完成度 = 基本信息 20% + 课程设计（WHY/WHAT/HOW）80%；分课时设计完成度覆盖全部课时的分课时设计，越靠前的课时权重越高（线性递减）；实施完成度覆盖全部课时，各课时权重相同，每课时 = 实施记录 50% + 支撑材料 50%（已上传任一文件即计满）":
-    "Each part is the share of template fields filled in. Overall design = basic info 20% + course design (WHY/WHAT/HOW) 80%. Lesson design covers every lesson's design, with earlier lessons weighted more (linearly decreasing). Implementation covers every lesson equally; each lesson = implementation record 50% + supporting materials 50% (any uploaded file counts as full).",
-  "总体设计 = 基本信息 20% + 课程设计（WHY/WHAT/HOW）80%；分课时设计 = 全部课时（靠前课时权重更高）；实施 = 全部课时的实施记录（各课时等权）":
-    " Overall design = basic info 20% + course design (WHY/WHAT/HOW) 80%; lesson design = all lessons (earlier weighted more); implementation = all lessons' records (equal weight)",
+  "各部分按模板字段的填写比例计算。总体设计完成度 = 基本信息 20% + 课程设计（WHY/WHAT/HOW）80%；分课时设计完成度覆盖全部课时的分课时设计，各课时权重相同；实施完成度覆盖全部课时，各课时权重相同，每课时 = 实施记录 50% + 支撑材料 50%（已上传任一文件即计满）":
+    "Each part is the share of template fields filled in. Overall design = basic info 20% + course design (WHY/WHAT/HOW) 80%. Lesson design covers every lesson's design, each lesson weighted equally. Implementation covers every lesson equally; each lesson = implementation record 50% + supporting materials 50% (any uploaded file counts as full).",
+  "总体设计 = 基本信息 20% + 课程设计（WHY/WHAT/HOW）80%；分课时设计 = 全部课时的分课时设计（各课时等权）；实施 = 全部课时的实施记录（各课时等权）":
+    " Overall design = basic info 20% + course design (WHY/WHAT/HOW) 80%; lesson design = all lessons' designs (equal weight); implementation = all lessons' records (equal weight)",
   "是否提交": "Submitted",
   "专家点评": "Expert reviews",
   "优秀案例": "Exemplary",

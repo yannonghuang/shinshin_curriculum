@@ -1,3 +1,5 @@
+const fs = require("fs");
+const JSZip = require("jszip");
 const dynamicDocGenerator = require("./dynamicDocGenerator");
 const textExtract = require("./textExtract");
 const db = require("../models");
@@ -33,10 +35,48 @@ const MAX_EXTRACTED_CHARS = 6000; // keeps the prompt bounded regardless of how 
 
 const extractArtifactText = async (artifact) => textExtract.extractTextFromFile(artifact.attachmentPath, artifact.type);
 
-// Caps the combined design+every-lesson text built by buildWholePlanContentText
-// -- MAX_EXTRACTED_CHARS above already bounds one lesson's artifact extract,
-// but nothing bounded the sum across every lesson once a plan has many.
+// Caps buildDesignText (planConsistency.js's input).
 const MAX_TOTAL_CHARS = 12000;
+
+// buildWholePlanContentText (the 实施 AI score/review input) budgets per
+// part: the design -- there only for its objectives -- gets at most
+// WHOLE_DESIGN_MAX_CHARS, and the 课时 share the rest of WHOLE_MAX_CHARS
+// fairly (fairShare). A single cap on the joined text once let a long design
+// fill all 12000 characters, so not one 课时's 实施记录 reached the model and
+// a well-documented plan scored 0 for "no 实施 evidence" (plan 188).
+const WHOLE_MAX_CHARS = 40000;
+const WHOLE_DESIGN_MAX_CHARS = 10000;
+const WHOLE_MIN_LESSON_CHARS = 1000;
+
+const clip = (text, max, note = "……（内容过长，已截断）") =>
+  text.length > max ? `${text.slice(0, max)}\n${note}` : text;
+
+// Splits `budget` across `texts` water-filling style: a text shorter than its
+// equal share keeps all of it and leaves the remainder to the longer ones, so
+// every text gets at least min(its length, budget / count).
+const fairShare = (texts, budget) => {
+  const caps = new Array(texts.length).fill(0);
+  let left = budget;
+  const order = texts.map((_, i) => i).sort((a, b) => texts[a].length - texts[b].length);
+  order.forEach((idx, k) => {
+    const share = Math.floor(left / (order.length - k));
+    caps[idx] = Math.min(texts[idx].length, share);
+    left -= caps[idx];
+  });
+  return texts.map((t, i) => clip(t, caps[i]));
+};
+
+// How many pictures a .docx embeds -- for a Word file with no text, which
+// teachers often use as a photo album of the lesson: saying so lets the model
+// count it as photo evidence instead of an empty file.
+const countDocxImages = async (filePath) => {
+  try {
+    const zip = await JSZip.loadAsync(await fs.promises.readFile(filePath));
+    return Object.keys(zip.files).filter((n) => n.startsWith("word/media/") && !zip.files[n].dir).length;
+  } catch (e) {
+    return 0;
+  }
+};
 
 // Picks the highest-precedence tier with at least one artifact present, and
 // extracts as much of its files' text as fits in MAX_EXTRACTED_CHARS
@@ -56,8 +96,14 @@ const buildPrecedenceExtract = async (artifacts) => {
     const parts = [];
     let used = 0;
     for (const artifact of matched) {
-      const text = await extractArtifactText(artifact);
-      if (!text) continue;
+      const text = (await extractArtifactText(artifact) || "").trim();
+      if (!text) {
+        const images = WORD_EXTS.includes((artifact.type || "").toLowerCase())
+          ? await countDocxImages(artifact.attachmentPath)
+          : 0;
+        if (images > 0) parts.push(`【${artifact.attachmentName}】\n（该文件没有文字内容，包含 ${images} 张图片；图片内容无法读取。）`);
+        continue;
+      }
       const remaining = MAX_EXTRACTED_CHARS - used;
       if (remaining <= 0) break;
       const slice = text.length > remaining ? `${text.slice(0, remaining)}……（内容过长，已截断）` : text;
@@ -180,23 +226,24 @@ async function buildPlanContentText(plan, lessonIndex, artifacts) {
 // content, each lesson rendered even with no content (buildLessonExecutionLines
 // already degrades to a "暂无..." line, keeping lesson numbering intact).
 async function buildWholePlanContentText(plan) {
-  const lines = buildBasicInfoLines(plan);
+  const head = buildBasicInfoLines(plan).join("\n");
 
   const designArtifacts = plan.planFormData
     ? []
     : await db.artifact.findAll({ where: { planId: plan.id, lessonIndex: null } });
-  lines.push(...(await buildDesignLines(plan, designArtifacts)));
+  const design = clip((await buildDesignLines(plan, designArtifacts)).join("\n"), WHOLE_DESIGN_MAX_CHARS, "……（设计方案内容过长，已截断；以下为各课时实施内容）");
 
   const lessons = Array.isArray(plan.planFormData && plan.planFormData.lessons) ? plan.planFormData.lessons : [];
   const lessonCount = plan.plannedLessonCount || lessons.length || 0;
+  const lessonTexts = [];
   for (let i = 1; i <= lessonCount; i += 1) {
     const lessonArtifacts = await db.artifact.findAll({ where: { planId: plan.id, lessonIndex: i } });
-    lines.push(`\n—— 第${dynamicDocGenerator.lessonOrdinal(i)}课时 ——`);
-    lines.push(...(await buildLessonExecutionLines(plan, i, lessonArtifacts)));
+    const body = await buildLessonExecutionLines(plan, i, lessonArtifacts);
+    lessonTexts.push([`\n—— 第${dynamicDocGenerator.lessonOrdinal(i)}课时 ——`, ...body].join("\n"));
   }
+  const lessonBudget = Math.max(WHOLE_MAX_CHARS - head.length - design.length, lessonCount * WHOLE_MIN_LESSON_CHARS);
 
-  const text = lines.join("\n");
-  return text.length > MAX_TOTAL_CHARS ? `${text.slice(0, MAX_TOTAL_CHARS)}\n……（内容过长，已截断）` : text;
+  return [head, design, ...fairShare(lessonTexts, lessonBudget)].join("\n");
 }
 
 // Just the design (basic info + 课程设计方案 incl. 分课时设计), bounded the
@@ -266,6 +313,7 @@ async function buildReviewHistoryText(planId) {
 }
 
 module.exports = {
+  fairShare,
   buildPlanContentText,
   buildWholePlanContentText,
   buildDesignText,
