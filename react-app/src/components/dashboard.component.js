@@ -8,6 +8,7 @@ import { PLAN_THEMES } from "../constants/plan-options";
 import { schoolFilterOption, schoolOption, useSchools } from "../constants/school-options";
 import "../curriculum.css";
 import { tr, LOCALE, formatWan } from "../i18n";
+import AiScoreItems, { AiScoringNote } from "./ai-score-items.component";
 
 const seasonRank = (season) => (season === "秋季" ? 2 : season === "春季" ? 1 : 0);
 const termKey = (p) => `${p.year}|${p.season || ""}`;
@@ -755,8 +756,10 @@ const Dashboard = () => {
                             {d.level && `，${d.level}`}{tr("）")}
                           </b>
                           {tr("：")}{d.rationale}
+                          <AiScoreItems items={d.items} />
                         </div>
                       ))}
+                      <AiScoringNote />
                       <div className="text-muted mt-2">
                         {tr("标准版本 #{s.standardId} · 打分时间", { "s.standardId": shown.standardId })} {new Date(shown.createdAt).toLocaleString(LOCALE)} ·{" "}
                         {openKind === "execution" ? (

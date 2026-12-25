@@ -8,6 +8,7 @@ import { PLAN_THEMES } from "../constants/plan-options";
 import { schoolFilterOption, schoolOption, useSchools } from "../constants/school-options";
 import "../curriculum.css";
 import { tr, LOCALE } from "../i18n";
+import AiScoreItems, { AiScoringNote } from "./ai-score-items.component";
 
 const POLL_INTERVAL_MS = 3000;
 
@@ -572,8 +573,10 @@ const AiScoreReview = ({ kind = "design" }) => {
                                     {d.level && `，${d.level}`}{tr("）")}
                                   </b>
                                   {tr("：")}{d.rationale}
+                                  <AiScoreItems items={d.items} />
                                 </div>
                               ))}
+                              <AiScoringNote />
                               <div className="text-muted mt-2">{tr("标准版本 #{s.standardId}", { "s.standardId": s.standardId })}</div>
                             </>
                           )}
