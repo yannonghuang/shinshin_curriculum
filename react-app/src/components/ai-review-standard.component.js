@@ -5,6 +5,7 @@ import AuthService from "../services/auth.service";
 import { consumeSkipUnsavedWarning } from "../utils/unsavedChangesGuard";
 import "../curriculum.css";
 import { tr, LOCALE } from "../i18n";
+import { AiScoringNote } from "./ai-score-items.component";
 
 const POLL_INTERVAL_MS = 3000;
 const DEFAULT_LEVELS = ["优秀", "良好", "合格", "待改进"];
@@ -199,6 +200,7 @@ const StandardTable = ({ content }) => (
         </ul>
       </div>
     )}
+    <AiScoringNote />
   </>
 );
 

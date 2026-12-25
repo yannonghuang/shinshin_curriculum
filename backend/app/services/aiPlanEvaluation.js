@@ -48,16 +48,23 @@ const REVIEW_MARKER = "<<<REVIEW>>>";
 // the only evidence -- a scoring turn never sees review history or an
 // earlier score, so a score reflects the plan itself rather than a previous
 // opinion of it.
+// Graded, not all-or-nothing: a score sits anywhere in [0, max] by how fully
+// the evidence meets the criterion. Where the standard gives a 评分要点 its
+// own points ("1.1 情感安全与表达（8分）", see itemsOf), each one is scored
+// and the dimension is their sum (reconcileScore) -- one number per
+// dimension, picked from the top of a level's band, gave too many full marks.
 const SCORING_RULES =
   "1. 只依据评分标准中的评分要点与等级描述打分，不要引入标准以外的评判依据；\n" +
   "2. 只依据课程材料中实际呈现的内容，信息缺失的部分按标准中的评分说明处理，不要臆测；\n" +
-  "3. 每个维度先判定等级（level，须为该维度等级描述中的等级名称），再在该等级分数区间内给出分数（score，可含一位小数，不得超过该维度分值）；\n" +
-  "4. rationale 用 1-3 句话说明打分理由，引用课程中的具体内容作为证据；\n" +
-  "5. summary 用 2-4 句话总结该课程的主要优点与最需要改进之处；\n" +
+  "3. 评分要点标有分值的维度（如「1.1 情感安全与表达（8分）」），须在该维度的 items 中按评分要点的顺序逐项打分：每项给出 name（评分要点编号与名称）、score（0 到该项分值之间，以 0.5 分为最小单位）和 rationale（一句话，引用具体证据）；维度分数由各项相加得出。评分要点未标分值的维度，不写 items，直接给出维度 score（0 到该维度分值之间，可含一位小数）；\n" +
+  "4. 分数按证据的充分程度连续取值，不要只给 0 分或满分，也不要默认取某个等级区间的最高分：达到示范水平且证据具体充分，约得该项（或该维度）分值的 85%–100%；合格水平约 60%–84%；萌芽水平或证据零星约 20%–59%；完全没有相关证据得 0 分。只有当示范描述的每一点都有具体证据（最好出现在多个课时或环节中）时才给满分，证据只出现在个别地方或较笼统时应相应扣分；\n" +
+  "5. level 填写该维度等级描述中与维度分数相符的等级名称；\n" +
+  "6. 维度的 rationale 用 1-3 句话概括该维度的打分理由，引用课程中的具体内容作为证据；\n" +
+  "7. summary 用 2-4 句话总结该课程的主要优点与最需要改进之处；\n" +
   "dimensions 必须与评分标准的维度一一对应、顺序一致、名称一致。全文不得提及任何人名。\n";
 
 const SCORING_CONSISTENCY_RULE =
-  "6. 目标一致性与完整性核查发现的问题（未落实的总体目标、无对应的课时目标、未填写的目标或课时等），必须在评分标准中与学习目标、课程设计或其一致性/完整性相关的维度中体现为扣分，并在该维度的 rationale 中具体指出；" +
+  "8. 目标一致性与完整性核查发现的问题（未落实的总体目标、无对应的课时目标、未填写的目标或课时等），必须在评分标准中与学习目标、课程设计或其一致性/完整性相关的维度中体现为扣分，并在该维度的 rationale 中具体指出；" +
   "存在此类问题时 summary 也须提及。核查结果一致且完整时，不因此扣分。\n";
 
 // Review: every AI 点评 is written against the AI 点评标准 in effect -- the
@@ -98,9 +105,9 @@ const EXECUTION_EVIDENCE_RULE =
   "实施证据只能来自各课时的实施记录与支撑材料；课程设计方案只用于对照课程目标（如目标对应性），其中计划要做的内容不能当作已实施的证据。某课时没有实施记录或支撑材料，即视为该课时无实施证据。\n";
 
 const EXECUTION_SCORING_RULES =
-  "6. " + EXECUTION_EVIDENCE_RULE +
-  "7. 评分说明中的降级/预警项若被触发，须在 summary 中明确指出（各维度分数仍按标准评定）；\n" +
-  "8. summary 以「教师反思质量：示范/合格/萌芽」开头（按评分说明中附加维度的判定方法，先判断方向一致性，再评深度），并用一句话说明理由；没有教师反思内容时写「教师反思质量：萌芽（未见教师反思）」。\n";
+  "8. " + EXECUTION_EVIDENCE_RULE +
+  "9. 评分说明中的降级/预警项若被触发，须在 summary 中明确指出（各维度分数仍按标准评定）；\n" +
+  "10. summary 以「教师反思质量：示范/合格/萌芽」开头（按评分说明中附加维度的判定方法，先判断方向一致性，再评深度），并用一句话说明理由；没有教师反思内容时写「教师反思质量：萌芽（未见教师反思）」。\n";
 
 const EXECUTION_REVIEW_SECTIONS =
   "【对照评分标准的点评】（主）：按评分标准的维度顺序逐一点评，每个维度以维度名称作小标题，依据该维度的评分要点与等级描述，指出实施记录与支撑材料中的具体亮点与不足（引用实施中的具体内容作为证据），并给出下一轮实施可操作的改进建议。缺少证据的维度说明缺少哪些证据、建议如何采集，不要臆测。正文中不要给出分数或等级。\n" +
@@ -130,7 +137,10 @@ function standardText(standard) {
 
 function scoreText(score) {
   const lines = [`【AI 打分结果】总分 ${score.totalScore}`];
-  (score.dimensionScores || []).forEach((d) => lines.push(`- ${d.name}（${d.score}/${d.weight}，${d.level}）：${d.rationale}`));
+  (score.dimensionScores || []).forEach((d) => {
+    lines.push(`- ${d.name}（${d.score}/${d.weight}，${d.level}）：${d.rationale}`);
+    (d.items || []).forEach((it) => lines.push(`  - ${it.name}（${it.score}/${it.max}）：${it.rationale}`));
+  });
   if (score.summary) lines.push(`总评：${score.summary}`);
   return lines.join("\n");
 }
@@ -282,24 +292,79 @@ async function pruneOldReviews(planId, sectionKey, keepId, transaction) {
 // ---- The turn ----
 
 const round1 = (n) => Math.round(n * 10) / 10;
+const clampTo = (n, max) => Math.min(Math.max(n, 0), max);
+
+// A dimension's 评分要点 with their own points -- "1.1 情感安全与表达（8分）：
+// 评价要点：…" -> { name: "1.1 情感安全与表达", max: 8 } -- or null unless
+// every one of them has points and they add up to the dimension's weight
+// (then the dimension is scored per item, see SCORING_RULES).
+function itemsOf(dimension) {
+  const criteria = dimension.criteria || [];
+  if (criteria.length === 0) return null;
+  const items = criteria.map((c) => {
+    const head = String(c).split(/[：:]/)[0];
+    const m = head.match(/^(.*?)[（(]\s*(\d+(?:\.\d+)?)\s*分\s*[)）]\s*$/);
+    return m ? { name: m[1].trim(), max: Number(m[2]) } : null;
+  });
+  if (items.some((it) => !it)) return null;
+  const sum = items.reduce((a, it) => a + it.max, 0);
+  return Math.abs(sum - Number(dimension.weight)) < 0.01 ? items : null;
+}
+
+// The level whose band ("26-30") the score falls in -- the highest band
+// starting at or below it, so a score between two integer bands (25.5)
+// lands in the lower one. Null when the bands can't be read.
+function levelFor(dimension, score) {
+  const bands = (dimension.levels || [])
+    .map((lv) => {
+      const m = String(lv.range || "").match(/(\d+(?:\.\d+)?)\s*[-–~～至]\s*(\d+(?:\.\d+)?)/);
+      return m ? { label: lv.label, low: Number(m[1]) } : null;
+    })
+    .filter(Boolean);
+  if (bands.length === 0) return null;
+  const hit = bands.filter((b) => b.low <= score).sort((a, b) => b.low - a.low)[0];
+  return hit ? hit.label : null;
+}
 
 // Maps the model's per-dimension output back onto the standard's own
 // dimensions (by name, falling back to position) and clamps each score to
-// [0, weight] -- the total is always computed here, never taken from the
-// model, so it can't drift from the dimension scores.
+// [0, weight]. An itemized dimension's score is the sum of its items (each
+// clamped to its own points), falling back to the model's dimension score
+// only if it left the items out; the level is read off the dimension's
+// bands. The total is always computed here, never taken from the model.
 function reconcileScore(standardContent, parsed) {
   const given = Array.isArray(parsed.dimensions) ? parsed.dimensions : [];
   const dimensionScores = standardContent.dimensions.map((d, i) => {
     const hit = given.find((g) => g && g.name === d.name) || given[i];
     if (!hit) throw new Error(`缺少维度「${d.name}」的评分`);
-    const raw = Number(hit.score);
-    if (!Number.isFinite(raw)) throw new Error(`维度「${d.name}」的分数无效`);
+    const expected = itemsOf(d);
+    const givenItems = Array.isArray(hit.items) ? hit.items : [];
+    let items = null;
+    let score;
+    if (expected && givenItems.length > 0) {
+      items = expected.map((it, k) => {
+        const g = givenItems.find((x) => x && String(x.name || "").startsWith(it.name.split(/\s/)[0])) || givenItems[k] || {};
+        const raw = Number(g.score);
+        return {
+          name: it.name,
+          max: it.max,
+          score: Number.isFinite(raw) ? round1(clampTo(raw, it.max)) : 0,
+          rationale: String(g.rationale || "").trim(),
+        };
+      });
+      score = round1(clampTo(items.reduce((a, it) => a + it.score, 0), d.weight));
+    } else {
+      const raw = Number(hit.score);
+      if (!Number.isFinite(raw)) throw new Error(`维度「${d.name}」的分数无效`);
+      score = round1(clampTo(raw, d.weight));
+    }
     return {
       name: d.name,
       weight: d.weight,
-      score: round1(Math.min(Math.max(raw, 0), d.weight)),
-      level: String(hit.level || "").trim(),
+      score,
+      level: levelFor(d, score) || String(hit.level || "").trim(),
       rationale: String(hit.rationale || "").trim(),
+      ...(items ? { items } : {}),
     };
   });
   const totalScore = round1(dimensionScores.reduce((sum, d) => sum + d.score, 0));
@@ -362,7 +427,11 @@ function buildSystemPrompt({ kind = "design", score, review, std, consistency, g
   if (score || consistency) {
     const fields = [];
     if (consistency) fields.push('"consistency": {"uncovered": ["..."], "orphans": ["第1课时：..."], "otherIssues": ["..."]}');
-    if (score) fields.push('"dimensions": [{"name": "...", "level": "良好", "score": 16, "rationale": "..."}], "summary": "..."');
+    if (score) {
+      fields.push(
+        '"dimensions": [{"name": "...", "items": [{"name": "1.1 ...", "score": 5.5, "rationale": "..."}], "level": "良好", "score": 21.5, "rationale": "..."}], "summary": "..."'
+      );
+    }
     format.push(JSON_MARKER);
     format.push(`{${fields.join(", ")}}`);
     format.push(JSON_QUOTE_RULE);
@@ -463,7 +532,7 @@ async function evaluatePlan(
   // Real replies run past their own 字 targets once markdown is counted, and
   // a truncated review is a stored, permanent artifact -- so generous.
   const maxTokens =
-    (consistency ? 512 : 0) + (score ? 2048 : 0) + (review ? (standard ? 2560 : 1536) + (consistency ? 768 : 0) : 0);
+    (consistency ? 512 : 0) + (score ? (standard.content.dimensions.some(itemsOf) ? 4096 : 2048) : 0) + (review ? (standard ? 2560 : 1536) + (consistency ? 768 : 0) : 0);
 
   const request = {
     systemPrompt: buildSystemPrompt({
@@ -558,6 +627,9 @@ async function evaluatePlan(
 // internal so nothing can write around the single source of truth.
 module.exports = {
   ensureEvaluation,
+  // exported for tests
+  reconcileScore,
+  itemsOf,
   currentEvaluations,
   loadPlan,
   standardText,

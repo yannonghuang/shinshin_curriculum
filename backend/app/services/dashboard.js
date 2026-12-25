@@ -179,6 +179,13 @@ const dateText = (d) => (d ? new Date(d).toLocaleString("zh-CN", { hour12: false
 
 // Everything the Excel export can include, in column order. `defaultOn`
 // marks the set pre-selected in the export dialog (the table's own columns).
+// One line per dimension, followed by its 评分要点 items when it was scored
+// per item (aiPlanEvaluation.js#reconcileScore).
+const dimensionLines = (score) =>
+  (score.dimensionScores || [])
+    .map((d) => [`${d.name}：${d.score}/${d.weight}`, ...(d.items || []).map((it) => `  ${it.name}：${it.score}/${it.max}`)].join("\n"))
+    .join("\n");
+
 const EXPORT_FIELDS = [
   { key: "teacherName", label: "教师姓名", width: 12, defaultOn: true, value: (r) => r.teacherName },
   { key: "schoolName", label: "学校", width: 28, defaultOn: true, value: (r) => r.schoolName },
@@ -208,7 +215,7 @@ const EXPORT_FIELDS = [
     label: "AI 设计各维度得分",
     width: 40,
     value: (r) =>
-      r.aiScore ? (r.aiScore.dimensionScores || []).map((d) => `${d.name}：${d.score}/${d.weight}`).join("\n") : "",
+      r.aiScore ? dimensionLines(r.aiScore) : "",
   },
   { key: "aiSummary", label: "AI 设计打分总结", width: 50, value: (r) => (r.aiScore ? r.aiScore.summary || "" : "") },
   { key: "aiScoredAt", label: "AI 设计打分时间", width: 18, value: (r) => (r.aiScore ? dateText(r.aiScore.createdAt) : "") },
@@ -219,7 +226,7 @@ const EXPORT_FIELDS = [
     label: "AI 实施各维度得分",
     width: 40,
     value: (r) =>
-      r.aiExecutionScore ? (r.aiExecutionScore.dimensionScores || []).map((d) => `${d.name}：${d.score}/${d.weight}`).join("\n") : "",
+      r.aiExecutionScore ? dimensionLines(r.aiExecutionScore) : "",
   },
   { key: "aiExecutionSummary", label: "AI 实施打分总结", width: 50, value: (r) => (r.aiExecutionScore ? r.aiExecutionScore.summary || "" : "") },
   { key: "aiExecutionScoredAt", label: "AI 实施打分时间", width: 18, value: (r) => (r.aiExecutionScore ? dateText(r.aiExecutionScore.createdAt) : "") },

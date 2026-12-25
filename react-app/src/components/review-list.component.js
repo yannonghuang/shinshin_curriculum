@@ -5,6 +5,7 @@ import { takeLocalDraft, isDraftStale } from "../utils/sessionExpiryGuard";
 import { getPendingReviewEdit, setPendingReviewEdit, clearPendingReviewEdit, reviewPayload } from "../utils/pendingReviewEdits";
 import { aiDesignScoreText, aiScoreLabel, aiStandardLabel } from "../utils/aiDesignScore";
 import { tr, LOCALE } from "../i18n";
+import AiScoreItems, { AiScoringNote } from "./ai-score-items.component";
 
 // Migrated from shinshin's comments-list.component.js (inline textarea-submit + list-below
 // pattern), extended with:
@@ -101,7 +102,10 @@ const AiScorePanel = ({ score: s }) => {
                   {got ? `${got.score} / ${dim.weight}` : `- / ${dim.weight}`}
                   {got && got.level && <div className="text-muted small">{got.level}</div>}
                 </td>
-                <td>{(got && got.rationale) || "-"}</td>
+                <td>
+                  {(got && got.rationale) || "-"}
+                  {got && <AiScoreItems items={got.items} />}
+                </td>
                 <td>
                   {(dim.criteria || []).length > 0 ? (
                     <ul className="mb-0 pl-3">
@@ -119,6 +123,7 @@ const AiScorePanel = ({ score: s }) => {
         </tbody>
       </table>
       {s.summary && <div>{tr("总评：{s.summary}", { "s.summary": s.summary })}</div>}
+      <AiScoringNote />
     </div>
   );
 };
