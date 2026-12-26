@@ -79,3 +79,18 @@ test("points lost without a stated shortfall are marked as unexplained", () => {
   assert.strictEqual(a.rationale, "氛围包容。不足：AI 未说明具体扣分原因。");
   assert.strictEqual(b.rationale, "充分");
 });
+
+test("the 教师反思质量 bonus stays in its level's band and explains deductions", () => {
+  const { reconcileBonus } = require("../app/services/aiPlanEvaluation");
+  assert.deepStrictEqual(reconcileBonus(null), { bonusScore: null, bonus: null });
+  const a = reconcileBonus({ level: "示范", rationale: "对照SEL反思", shortfall: "无", score: 5 });
+  assert.strictEqual(a.bonusScore, 5);
+  assert.strictEqual(a.bonus.rationale, "对照SEL反思");
+  assert.strictEqual(reconcileBonus({ level: "示范", score: 2 }).bonusScore, 3);
+  assert.strictEqual(reconcileBonus({ level: "合格", score: 4 }).bonusScore, 2.5);
+  assert.strictEqual(reconcileBonus({ level: "萌芽（未见教师反思）", score: 1 }).bonusScore, 0);
+  const b = reconcileBonus({ level: "示范", rationale: "有深度", shortfall: "缺少学生表现", score: 5 });
+  assert.strictEqual(b.bonusScore, 4.5);
+  assert.strictEqual(b.bonus.rationale, "有深度。不足：缺少学生表现");
+  assert.strictEqual(reconcileBonus({ level: "合格", rationale: "一般", score: 2 }).bonus.rationale, "一般。不足：AI 未说明具体扣分原因。");
+});

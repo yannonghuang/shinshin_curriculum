@@ -8,7 +8,7 @@ import { PLAN_THEMES } from "../constants/plan-options";
 import { schoolFilterOption, schoolOption, useSchools } from "../constants/school-options";
 import "../curriculum.css";
 import { tr, LOCALE, formatWan } from "../i18n";
-import AiScoreItems, { AiScoringNote } from "./ai-score-items.component";
+import AiScoreItems, { AiScoringNote, AiBonusBadge, AiBonusDetail } from "./ai-score-items.component";
 
 const seasonRank = (season) => (season === "秋季" ? 2 : season === "春季" ? 1 : 0);
 const termKey = (p) => `${p.year}|${p.season || ""}`;
@@ -65,10 +65,16 @@ const formatTokens = (tokens) => formatWan(tokens);
 
 const scoreClass = (score) => (score >= 85 ? "text-success" : score >= 60 ? "" : "text-danger");
 
+// The remembered export choice: { keys, seen } -- the columns picked, and
+// every column offered when they were picked, so a column added since
+// (not in `seen`) still comes on if it's a default one. An older stored
+// plain array of keys counts its own keys as all it had seen.
 const readStoredExportFields = () => {
   try {
     const stored = JSON.parse(localStorage.getItem(EXPORT_FIELDS_STORAGE_KEY));
-    return Array.isArray(stored) ? stored : null;
+    if (Array.isArray(stored)) return { keys: stored, seen: stored };
+    if (stored && Array.isArray(stored.keys)) return { keys: stored.keys, seen: Array.isArray(stored.seen) ? stored.seen : stored.keys };
+    return null;
   } catch (e) {
     return null;
   }
@@ -377,14 +383,22 @@ const Dashboard = () => {
   // offered by the server are dropped.
   const effectiveExportFields = useMemo(() => {
     const offered = new Set(exportFields.map((f) => f.key));
-    if (selectedExportFields) return selectedExportFields.filter((k) => offered.has(k));
+    if (selectedExportFields) {
+      const seen = new Set(selectedExportFields.seen);
+      const keys = new Set(selectedExportFields.keys.filter((k) => offered.has(k)));
+      exportFields.forEach((f) => {
+        if (f.defaultOn && !seen.has(f.key)) keys.add(f.key);
+      });
+      return exportFields.map((f) => f.key).filter((k) => keys.has(k));
+    }
     return exportFields.filter((f) => f.defaultOn).map((f) => f.key);
   }, [exportFields, selectedExportFields]);
 
   const updateExportFields = (keys) => {
-    setSelectedExportFields(keys);
+    const choice = { keys, seen: exportFields.map((f) => f.key) };
+    setSelectedExportFields(choice);
     try {
-      localStorage.setItem(EXPORT_FIELDS_STORAGE_KEY, JSON.stringify(keys));
+      localStorage.setItem(EXPORT_FIELDS_STORAGE_KEY, JSON.stringify(choice));
     } catch (e) {
       // Not remembered across visits -- still applies to this one.
     }
@@ -681,6 +695,7 @@ const Dashboard = () => {
                     onClick={() => setExpandedScore(openKind === kind ? null : `${r.planId}:${kind}`)}
                   >
                     <b className={scoreClass(s.totalScore)}>{s.totalScore}</b>
+                    <AiBonusBadge s={s} />
                     <i className={`fas fa-chevron-${openKind === kind ? "up" : "down"} ml-1 small`} />
                   </button>
                   {s.outdatedStandard && (
@@ -759,6 +774,7 @@ const Dashboard = () => {
                           <AiScoreItems items={d.items} />
                         </div>
                       ))}
+                      <AiBonusDetail s={shown} />
                       <AiScoringNote />
                       <div className="text-muted mt-2">
                         {tr("标准版本 #{s.standardId} · 打分时间", { "s.standardId": shown.standardId })} {new Date(shown.createdAt).toLocaleString(LOCALE)} ·{" "}

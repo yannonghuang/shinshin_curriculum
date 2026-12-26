@@ -8,7 +8,7 @@ import { PLAN_THEMES } from "../constants/plan-options";
 import { schoolFilterOption, schoolOption, useSchools } from "../constants/school-options";
 import "../curriculum.css";
 import { tr, LOCALE } from "../i18n";
-import AiScoreItems, { AiScoringNote } from "./ai-score-items.component";
+import AiScoreItems, { AiScoringNote, AiBonusBadge, AiBonusDetail } from "./ai-score-items.component";
 
 const POLL_INTERVAL_MS = 3000;
 
@@ -513,7 +513,7 @@ const AiScoreReview = ({ kind = "design" }) => {
                       <td>{p.completion.lessonDesign}%</td>
                       <td>{p.completion.execution}%</td>
                       <td>
-                        {s ? <b className={scoreClass(s.totalScore, 100)}>{s.totalScore}</b> : <span className="text-muted small">{tr("未打分")}</span>}
+                        {s ? <><b className={scoreClass(s.totalScore, 100)}>{s.totalScore}</b><AiBonusBadge s={s} /></> : <span className="text-muted small">{tr("未打分")}</span>}
                         {p.needsScore && (
                           <div>
                             <span className="badge badge-primary">{tr("待打分")}</span>
@@ -576,6 +576,7 @@ const AiScoreReview = ({ kind = "design" }) => {
                                   <AiScoreItems items={d.items} />
                                 </div>
                               ))}
+                              <AiBonusDetail s={s} />
                               <AiScoringNote />
                               <div className="text-muted mt-2">{tr("标准版本 #{s.standardId}", { "s.standardId": s.standardId })}</div>
                             </>
