@@ -69,3 +69,13 @@ test("a stated shortfall is shown after the rationale and rules out full marks",
   assert.strictEqual(b.score, 7);
   assert.strictEqual(b.rationale, "证据充分。");
 });
+
+test("points lost without a stated shortfall are marked as unexplained", () => {
+  const out = reconcileScore(
+    { dimensions: [dim] },
+    { dimensions: [{ name: dim.name, items: [{ name: "1.1", rationale: "氛围包容", shortfall: "无", score: 7 }, { name: "1.2", rationale: "充分", score: 7 }] }] }
+  );
+  const [a, b] = out.dimensionScores[0].items;
+  assert.strictEqual(a.rationale, "氛围包容。不足：AI 未说明具体扣分原因。");
+  assert.strictEqual(b.rationale, "充分");
+});

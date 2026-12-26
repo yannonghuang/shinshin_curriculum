@@ -332,6 +332,8 @@ function levelFor(dimension, score) {
 // clamped to its own points), falling back to the model's dimension score
 // only if it left the items out; the level is read off the dimension's
 // bands. The total is always computed here, never taken from the model.
+const MISSING_SHORTFALL = "AI 未说明具体扣分原因。";
+
 function reconcileScore(standardContent, parsed) {
   const given = Array.isArray(parsed.dimensions) ? parsed.dimensions : [];
   const dimensionScores = standardContent.dimensions.map((d, i) => {
@@ -352,11 +354,14 @@ function reconcileScore(standardContent, parsed) {
         const hasShortfall = shortfall && !/^(无|没有|暂无)[。.]?$/.test(shortfall);
         if (hasShortfall && itemScore >= it.max) itemScore = round1(Math.max(0, it.max - 0.5));
         const rationale = String(g.rationale || "").trim();
+        // A deduction is never left silent: points lost without a stated
+        // shortfall (the model wrote 「无」 but docked anyway) say so.
+        const shown = hasShortfall ? shortfall : itemScore < it.max ? MISSING_SHORTFALL : "";
         return {
           name: it.name,
           max: it.max,
           score: itemScore,
-          rationale: hasShortfall ? `${rationale}${rationale && !/[。.!！]$/.test(rationale) ? "。" : ""}不足：${shortfall}` : rationale,
+          rationale: shown ? `${rationale}${rationale && !/[。.!！]$/.test(rationale) ? "。" : ""}不足：${shown}` : rationale,
         };
       });
       score = round1(clampTo(items.reduce((a, it) => a + it.score, 0), d.weight));
@@ -636,6 +641,7 @@ module.exports = {
   ensureEvaluation,
   // exported for tests
   reconcileScore,
+  MISSING_SHORTFALL,
   itemsOf,
   currentEvaluations,
   loadPlan,
