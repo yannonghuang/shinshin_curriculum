@@ -53,6 +53,15 @@ export const AiBonusDetail = ({ s }) =>
     </div>
   ) : null;
 
-export const AiScoringNote = () => <div className="text-muted small mt-2">{tr(AI_SCORING_NOTE)}</div>;
+// AI 实施分数 are worked out from per-课时 evidence (backend
+// services/executionEvidence.js), not judged item by item by the model.
+export const AI_EXECUTION_SCORING_NOTE =
+  "打分说明：AI 逐个课时查找每个评分要点的实施证据（实施记录与支撑材料中具体发生的事，并摘录原文；与设计方案高度重合的文字视为计划，不算证据），系统核对摘录确实出自该课时后，按有证据的课时数计分：" +
+  "贯穿全程的要点按有证据课时的占比计（≥60% 为示范，30%–59% 为合格，仅有概括描述的课时按半个计）；驱动问题、学科融合、五育等有一处具体证据即达示范；持续探究按有实施内容的课时数与迭代调整；学习空间按真实场域学习与社区资源进课堂的次数；成长类要点要求多个课时、前后半程都有具体证据。" +
+  "示范约得该项分值的 85%–100%，合格约 60%–84%，萌芽约 20%–59%，没有证据得 0 分；维度得分 = 各评分要点得分之和，等级按维度得分所在的分数区间确定。每一项都写明哪些课时有证据（附摘录）、哪些没有，未得满分的项以「不足：」写明原因。";
+
+export const AiScoringNote = ({ kind }) => (
+  <div className="text-muted small mt-2">{tr(kind === "execution" ? AI_EXECUTION_SCORING_NOTE : AI_SCORING_NOTE)}</div>
+);
 
 export default AiScoreItems;

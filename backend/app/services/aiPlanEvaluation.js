@@ -18,6 +18,11 @@
 // The point of one turn is token economics: the content and the standard are
 // sent once per plan and kind, whatever is asked of it.
 //
+// The 实施 score is the exception: it's worked out from per-课时 evidence
+// (executionEvidence.js -- one small call per 课时, reasoning off, scored in
+// code), and the one turn then adds the 总评, the 教师反思质量 bonus and the
+// review against that score.
+//
 // The one exception to "one turn": 请AI点评 (knowledgeTool, see
 // evaluatePlan) may pull reference material from 学习资源库 over extra tool
 // rounds, as it always could -- same prompt, same check, same output.
@@ -34,6 +39,7 @@ const planContext = require("./planContext");
 const planConsistency = require("./planConsistency");
 const { parseLlmJson, JSON_QUOTE_RULE } = require("./llmJson");
 const { kindConfig } = require("./aiKinds");
+const executionEvidence = require("./executionEvidence");
 
 const Review = db.review;
 const AiPlanScore = db.aiPlanScore;
@@ -102,15 +108,34 @@ const REVIEW_RULES = "评判只依据评分标准与课程材料，不要引入�
 // is there only for its objectives (目标对应) -- a plan of what would be done
 // is not evidence that it was.
 const EXECUTION_EVIDENCE_RULE =
-  "实施证据只能来自各课时的实施记录与支撑材料；课程设计方案只用于对照课程目标（如目标对应性），其中计划要做的内容不能当作已实施的证据。某课时没有实施记录或支撑材料，即视为该课时无实施证据。\n";
+  "实施证据只能来自各课时的实施记录与支撑材料；课程设计方案只用于对照课程目标（如目标对应性），其中计划要做的内容不能当作已实施的证据。某课时没有实施记录或支撑材料，即视为该课时无实施证据。" +
+  "在线实施记录中用〔设计原文〕…〔/设计原文〕标出的文字，是系统比对出的、与设计方案高度重合的内容（照抄的计划），不能作为实施证据；记录中其余内容及支撑材料照常计入。\n";
 
+// Evidence is judged against each item's own 示范 description and 证据来源
+// in the standard: where it lists 教师观察/课堂描述, a teacher's concrete
+// description counts. Teachers were never asked to record students' own
+// words, so their absence isn't penalized beyond what the standard says --
+// it's raised as a suggestion in the review instead.
+const EXECUTION_EVIDENCE_STRENGTH_RULE =
+  "证据类型以评分标准为准：每个评分要点按其示范描述与「证据来源」判断，证据来源中列有教师观察、课堂描述、教师描述的，教师对课堂中具体发生的事（谁做了什么、产出了什么）的描述即可作为证据；不得要求评分标准没有要求的证据类型（如学生原话、学生个案），也不得因缺少这类证据扣分，除非该要点的示范描述本身要求。只有空泛的结论（如「效果良好」「学生收获很大」）而没有任何具体内容时，才视为证据不足。" +
+  "支撑材料（上传的文件）与在线实施记录同等计为实施证据：文件中的文字内容（任务单、学生作品、报告、主持词等）按其内容计分；文件名、说明及图片数量（如「包含 9 张图片」）表明已上传的过程照片、作品照片，按证据来源中列出的照片/视频/学生作品等计入，可证明相应活动确已开展、作品确已产出（照片的具体画面无法读取，不要臆测其内容）。\n";
+
+const EXECUTION_WARNING_RULE = "评分说明中的降级/预警项若被触发，须在 summary 中明确指出（各维度分数仍按标准评定）；\n";
+const BONUS_RULE =
+  "在 bonus 中单独评定附加维度「教师反思质量」（满分 5 分，单独计分、不计入 100 分）：按评分说明中附加维度的判定方法，先判断方向是否一致，再评深度，依次给出 level（示范/合格/萌芽）、rationale（引用教师反思中的具体内容说明理由）、shortfall（不足，规则与评分要点相同）和 score：示范 3–5 分，合格 1–2.5 分，萌芽 0 分（方向错位或未见教师反思即为萌芽），以 0.5 分为最小单位。summary 中不再写教师反思质量。\n";
 const EXECUTION_SCORING_RULES =
-  "8. " + EXECUTION_EVIDENCE_RULE +
-  "9. 评分说明中的降级/预警项若被触发，须在 summary 中明确指出（各维度分数仍按标准评定）；\n" +
-  "10. 在 bonus 中单独评定附加维度「教师反思质量」（满分 5 分，单独计分、不计入 100 分）：按评分说明中附加维度的判定方法，先判断方向是否一致，再评深度，依次给出 level（示范/合格/萌芽）、rationale（引用教师反思中的具体内容说明理由）、shortfall（不足，规则与评分要点相同）和 score：示范 3–5 分，合格 1–2.5 分，萌芽 0 分（方向错位或未见教师反思即为萌芽），以 0.5 分为最小单位。summary 中不再写教师反思质量。\n";
+  "8. " + EXECUTION_EVIDENCE_RULE + "9. " + EXECUTION_EVIDENCE_STRENGTH_RULE + "10. " + EXECUTION_WARNING_RULE + "11. " + BONUS_RULE;
+
+// When the 实施 score was worked out from per-课时 evidence
+// (executionEvidence.js), this turn only adds the 总评 and the bonus -- and
+// the review, if asked -- against that score.
+const EVIDENCE_SCORED_RULES =
+  "课程材料前附有系统依据各课时实施证据逐项统计得出的「AI 打分结果」，各评分要点的分数已定，不要修改，也不要重新打分。要求：\n" +
+  "1. summary：用 2-3 句话总结本课程实施的整体水平与主要不足，与打分结果一致；\n" +
+  "2. " + EXECUTION_EVIDENCE_RULE + "3. " + EXECUTION_WARNING_RULE + "4. " + BONUS_RULE;
 
 const EXECUTION_REVIEW_SECTIONS =
-  "【对照评分标准的点评】（主）：按评分标准的维度顺序逐一点评，每个维度以维度名称作小标题，依据该维度的评分要点与等级描述，指出实施记录与支撑材料中的具体亮点与不足（引用实施中的具体内容作为证据），并给出下一轮实施可操作的改进建议。缺少证据的维度说明缺少哪些证据、建议如何采集，不要臆测。正文中不要给出分数或等级。\n" +
+  "【对照评分标准的点评】（主）：按评分标准的维度顺序逐一点评，每个维度以维度名称作小标题，依据该维度的评分要点与等级描述，指出实施记录与支撑材料中的具体亮点与不足（引用实施中的具体内容作为证据），并给出下一轮实施可操作的改进建议。缺少证据的维度说明缺少哪些证据、建议如何采集，不要臆测；可以建议教师今后在实施记录中补充学生的原话、具体个案与作品，作为改进建议提出，不作为批评。正文中不要给出分数或等级。\n" +
   "【教师反思质量】：按评分说明中附加维度的方法，说明教师反思是否对照了倡导维度（SEL、PBL探究、目标对应、融合等）、是否结合具体学生表现分析、是否提出了与理念一致的调整方向，并给出 1-2 条提升反思的具体建议。\n" +
   "【主题与本地特色相关建议】（次，1-2条要点）：结合本课程的具体主题、年级与学校/地区，给出只针对这个主题和这个地方才成立的实施建议。\n";
 const FALLBACK_REVIEW_RULES = "全文不得提及任何人名。\n";
@@ -418,11 +443,12 @@ function reconcileScore(standardContent, parsed) {
 
 // Tasks are numbered in the order they appear, so the prompt reads the same
 // shape whether it asks for one, two or three of them.
-function buildSystemPrompt({ kind = "design", score, review, std, consistency, givenScore, withHistory, knowledgeTool }) {
+function buildSystemPrompt({ kind = "design", score, review, std, consistency, givenScore, withHistory, knowledgeTool, evidenceScored }) {
   const execution = kind === "execution";
   const tasks = [];
   if (consistency) tasks.push("目标一致性与完整性核查");
-  if (score) tasks.push("逐维度打分");
+  if (evidenceScored) tasks.push("总评与附加维度评定");
+  else if (score) tasks.push("逐维度打分");
   if (review) tasks.push("文字点评");
   const numerals = ["一", "二", "三"];
   const heading = (name) => `【${numerals[tasks.indexOf(name)]}、${name}】`;
@@ -444,7 +470,9 @@ function buildSystemPrompt({ kind = "design", score, review, std, consistency, g
         `${[score && "打分", review && "点评"].filter(Boolean).join("与")}必须以该核查结论为准。\n`
     );
   }
-  if (score) {
+  if (evidenceScored) {
+    parts.push(`${heading("总评与附加维度评定")}${EVIDENCE_SCORED_RULES}`);
+  } else if (score) {
     parts.push(
       `${heading("逐维度打分")}要求：\n${SCORING_RULES}${consistency ? SCORING_CONSISTENCY_RULE : ""}${execution ? EXECUTION_SCORING_RULES : ""}`
     );
@@ -455,7 +483,7 @@ function buildSystemPrompt({ kind = "design", score, review, std, consistency, g
         (execution ? EXECUTION_REVIEW_SECTIONS : std ? REVIEW_SECTIONS : FALLBACK_REVIEW_SECTIONS) +
         (consistency ? CONSISTENCY_REVIEW_SECTION : ""),
     ];
-    if (score) lines.push("点评对各维度优劣的判断必须与本次打分一致。\n");
+    if (score && !evidenceScored) lines.push("点评对各维度优劣的判断必须与本次打分一致。\n");
     if (givenScore) {
       lines.push(
         "课程材料前附有该课程依据同一评分标准完成的「AI 打分结果」，点评对各维度优劣的判断应与之保持一致，可引用其打分理由作为线索，但仍须引用课程中的具体内容作为证据；正文中不要复述分数或等级。\n"
@@ -472,7 +500,9 @@ function buildSystemPrompt({ kind = "design", score, review, std, consistency, g
   if (score || consistency) {
     const fields = [];
     if (consistency) fields.push('"consistency": {"uncovered": ["..."], "orphans": ["第1课时：..."], "otherIssues": ["..."]}');
-    if (score) {
+    if (evidenceScored) {
+      fields.push(`"summary": "...", "bonus": {"name": "${BONUS_NAME}", "level": "合格", "rationale": "...", "shortfall": "...", "score": 2}`);
+    } else if (score) {
       fields.push(
         '"dimensions": [{"name": "...", "items": [{"name": "1.1 ...", "rationale": "...", "shortfall": "...", "score": 5.5}], "level": "良好", "score": 21.5, "rationale": "..."}], "summary": "..."'
       );
@@ -566,8 +596,23 @@ async function evaluatePlan(
     contentText = await planContext.buildPlanContentText(plan, null, artifacts);
   }
 
+  // 实施 score: worked out from per-课时 evidence first (executionEvidence.js)
+  // -- null when the standard's dimensions aren't all itemized, then the
+  // model scores as for a design.
+  const evidenceScore =
+    execution && score
+      ? await aiUsage.runForPlan(plan.id, async () =>
+          executionEvidence.scoreByEvidence({
+            standardContent: standard.content,
+            parts: await planContext.buildExecutionParts(plan),
+            itemsOf,
+            levelFor,
+          })
+        )
+      : null;
+
   const reviewOnly = review && !score;
-  const givenScore = reviewOnly ? given : null;
+  const givenScore = evidenceScore || (reviewOnly ? given : null);
   const history = reviewOnly ? await planContext.buildReviewHistoryText(plan.id) : "";
   // The 目标一致性与完整性核查 is about the design itself.
   const consistency = execution ? null : planConsistency.inputText(plan);
@@ -577,8 +622,9 @@ async function evaluatePlan(
 
   // Real replies run past their own 字 targets once markdown is counted, and
   // a truncated review is a stored, permanent artifact -- so generous.
-  const maxTokens =
-    (consistency ? 512 : 0) + (score ? (standard.content.dimensions.some(itemsOf) ? 4096 : 2048) + (execution ? 512 : 0) : 0) + (review ? (standard ? 2560 : 1536) + (consistency ? 768 : 0) : 0);
+  const maxTokens = evidenceScore
+    ? 1024 + (review ? 2560 : 0)
+    : (consistency ? 512 : 0) + (score ? (standard.content.dimensions.some(itemsOf) ? 4096 : 2048) + (execution ? 512 : 0) : 0) + (review ? (standard ? 2560 : 1536) + (consistency ? 768 : 0) : 0);
 
   const request = {
     systemPrompt: buildSystemPrompt({
@@ -590,6 +636,7 @@ async function evaluatePlan(
       givenScore,
       withHistory: !!history,
       knowledgeTool: useTool,
+      evidenceScored: !!evidenceScore,
     }),
     messages: [{ role: "user", content: userContent }],
     maxTokens,
@@ -627,7 +674,14 @@ async function evaluatePlan(
     result = await callModel();
     parsedReply = parseReply(result.text, { score, review });
   }
-  const scoreFields = score
+  const scoreFields = evidenceScore
+    ? {
+        dimensionScores: evidenceScore.dimensionScores,
+        totalScore: evidenceScore.totalScore,
+        summary: String(parsedReply.parsed.summary || "").trim(),
+        ...reconcileBonus(parsedReply.parsed.bonus),
+      }
+    : score
     ? { ...reconcileScore(standard.content, parsedReply.parsed), ...(execution ? reconcileBonus(parsedReply.parsed.bonus) : {}) }
     : null;
 
@@ -678,6 +732,8 @@ module.exports = {
   // exported for tests
   reconcileScore,
   reconcileBonus,
+  levelFor,
+  buildSystemPrompt,
   MISSING_SHORTFALL,
   itemsOf,
   currentEvaluations,

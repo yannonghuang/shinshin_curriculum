@@ -775,7 +775,7 @@ const Dashboard = () => {
                         </div>
                       ))}
                       <AiBonusDetail s={shown} />
-                      <AiScoringNote />
+                      <AiScoringNote kind={openKind} />
                       <div className="text-muted mt-2">
                         {tr("标准版本 #{s.standardId} · 打分时间", { "s.standardId": shown.standardId })} {new Date(shown.createdAt).toLocaleString(LOCALE)} ·{" "}
                         {openKind === "execution" ? (

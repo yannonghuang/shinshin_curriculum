@@ -147,7 +147,7 @@ const RetrievalSources = ({ retrieval }) => {
   );
 };
 
-const StandardTable = ({ content }) => (
+const StandardTable = ({ content, kind }) => (
   <>
     {content.overview && <p>{content.overview}</p>}
     <table className="table table-bordered table-sm">
@@ -200,7 +200,7 @@ const StandardTable = ({ content }) => (
         </ul>
       </div>
     )}
-    <AiScoringNote />
+    <AiScoringNote kind={kind} />
   </>
 );
 
@@ -758,7 +758,7 @@ const AiReviewStandard = ({ kind = "design" }) => {
               </details>
             )}
             <RetrievalSources retrieval={shown.retrieval} />
-            <StandardTable content={content} />
+            <StandardTable content={content} kind={kind} />
           </div>
         )
       )}

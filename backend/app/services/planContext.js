@@ -2,6 +2,7 @@ const fs = require("fs");
 const JSZip = require("jszip");
 const dynamicDocGenerator = require("./dynamicDocGenerator");
 const textExtract = require("./textExtract");
+const designOverlap = require("./designOverlap");
 const db = require("../models");
 
 // Builds the same "what does this plan/lesson actually contain" text used
@@ -150,7 +151,10 @@ const appendArtifactSection = async (lines, artifacts, introLine, listIntro) => 
 
 // One lesson's 实施记录 content -- shared by buildPlanContentText's
 // single-lesson branch and buildWholePlanContentText's per-lesson loop.
-const buildLessonExecutionLines = async (plan, lessonIndex, artifacts) => {
+// transformRecord (optional) rewrites the online 实施记录's text -- the
+// 实施 scoring inputs use it to mark or drop passages copied from the design
+// (designOverlap.js); 支撑材料 are never touched.
+const buildLessonExecutionLines = async (plan, lessonIndex, artifacts, transformRecord) => {
   const lines = [];
   lines.push(`\n本次内容针对第 ${lessonIndex} 课时的乡土课程实施记录。`);
 
@@ -165,7 +169,7 @@ const buildLessonExecutionLines = async (plan, lessonIndex, artifacts) => {
       });
       const docText = await textExtract.extractDocxTextFromBuffer(buffer);
       lines.push("以下是该课时的实施记录（在线填写，优先参考）：");
-      lines.push(docText || "（文档内容为空）");
+      lines.push(docText ? (transformRecord ? transformRecord(docText) : docText) : "（文档内容为空）");
     } catch (e) {
       console.error("构建课时内容摘要：生成课时实施记录文档失败。", e.message);
     }
@@ -229,25 +233,65 @@ async function buildPlanContentText(plan, lessonIndex, artifacts) {
 // on both sections") -- design content plus every lesson's execution
 // content, each lesson rendered even with no content (buildLessonExecutionLines
 // already degrades to a "暂无..." line, keeping lesson numbering intact).
-async function buildWholePlanContentText(plan) {
+// Design text in full (for matching copies) and every 课时's 实施 content,
+// with each online 实施记录 passed through recordFor(matcher) -> transform.
+async function loadExecutionPieces(plan, recordFor) {
   const head = buildBasicInfoLines(plan).join("\n");
-
   const designArtifacts = plan.planFormData
     ? []
     : await db.artifact.findAll({ where: { planId: plan.id, lessonIndex: null } });
-  const design = clip((await buildDesignLines(plan, designArtifacts)).join("\n"), WHOLE_DESIGN_MAX_CHARS, "……（设计方案内容过长，已截断；以下为各课时实施内容）");
+  const designFull = (await buildDesignLines(plan, designArtifacts)).join("\n");
+  const markCopied = designOverlap.buildMatcher(designFull);
 
   const lessons = Array.isArray(plan.planFormData && plan.planFormData.lessons) ? plan.planFormData.lessons : [];
   const lessonCount = plan.plannedLessonCount || lessons.length || 0;
-  const lessonTexts = [];
+  const out = [];
   for (let i = 1; i <= lessonCount; i += 1) {
     const lessonArtifacts = await db.artifact.findAll({ where: { planId: plan.id, lessonIndex: i } });
-    const body = await buildLessonExecutionLines(plan, i, lessonArtifacts);
-    lessonTexts.push([`\n—— 第${dynamicDocGenerator.lessonOrdinal(i)}课时 ——`, ...body].join("\n"));
+    let note = "";
+    const body = await buildLessonExecutionLines(plan, i, lessonArtifacts, (text) => {
+      const r = recordFor(markCopied, text);
+      note = r.note || "";
+      return r.text;
+    });
+    const hasContent = !(body.length && /该课时暂无实施记录或已上传的支撑材料/.test(body[body.length - 1]));
+    out.push({ index: i, hasContent, text: [`\n—— 第${dynamicDocGenerator.lessonOrdinal(i)}课时 ——`, ...(note ? [note] : []), ...body].join("\n") });
   }
-  const lessonBudget = Math.max(WHOLE_MAX_CHARS - head.length - design.length, lessonCount * WHOLE_MIN_LESSON_CHARS);
+  return { head, designFull, lessons: out };
+}
 
+// Copied design passages, marked for the 实施 review (with a note saying how
+// much of the 课时's record repeats the design).
+const markForReview = (markCopied, text) => {
+  const r = markCopied(text);
+  return { text: r.text, note: r.copiedRatio >= designOverlap.NOTE_MIN_RATIO ? designOverlap.overlapNote(r.copiedRatio) : "" };
+};
+
+// For the 实施 score's evidence step, copied passages are left out entirely:
+// marked, the model still quoted them as evidence.
+const OMITTED = "〔此处与设计方案重合的文字已略去〕";
+const dropForScoring = (markCopied, text) => {
+  const marked = markCopied(text).text;
+  const re = new RegExp(`${designOverlap.OPEN}[\\s\\S]*?${designOverlap.CLOSE.replace("/", "\\/")}`, "g");
+  return { text: marked.replace(re, OMITTED) };
+};
+
+async function buildWholePlanContentText(plan) {
+  const { head, designFull, lessons } = await loadExecutionPieces(plan, markForReview);
+  const design = clip(designFull, WHOLE_DESIGN_MAX_CHARS, "……（设计方案内容过长，已截断；以下为各课时实施内容）");
+  const lessonTexts = lessons.map((l) => l.text);
+  const lessonBudget = Math.max(WHOLE_MAX_CHARS - head.length - design.length, lessons.length * WHOLE_MIN_LESSON_CHARS);
   return [head, design, ...fairShare(lessonTexts, lessonBudget)].join("\n");
+}
+
+// The 实施 score's input (executionEvidence.js): the basic info and each
+// 课时 on its own -- { head, lessons: [{ index, hasContent, text }] } --
+// with copied design passages left out. Each 课时 goes to its own call, so
+// each is only capped at LESSON_SCORING_MAX_CHARS.
+const LESSON_SCORING_MAX_CHARS = 14000;
+async function buildExecutionParts(plan) {
+  const { head, lessons } = await loadExecutionPieces(plan, dropForScoring);
+  return { head, lessons: lessons.map((l) => ({ ...l, text: clip(l.text, LESSON_SCORING_MAX_CHARS) })) };
 }
 
 // Just the design (basic info + 课程设计方案 incl. 分课时设计), bounded the
@@ -320,6 +364,8 @@ module.exports = {
   fairShare,
   buildPlanContentText,
   buildWholePlanContentText,
+  buildExecutionParts,
+  OMITTED,
   buildDesignText,
   buildReviewHistoryText,
 };

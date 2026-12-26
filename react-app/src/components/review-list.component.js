@@ -124,7 +124,7 @@ const AiScorePanel = ({ score: s }) => {
       </table>
       <AiBonusDetail s={s} />
       {s.summary && <div>{tr("总评：{s.summary}", { "s.summary": s.summary })}</div>}
-      <AiScoringNote />
+      <AiScoringNote kind={s.kind} />
     </div>
   );
 };
