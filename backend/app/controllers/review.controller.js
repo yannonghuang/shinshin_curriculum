@@ -294,6 +294,8 @@ async function attachAiScores(planId, rows, userId) {
         maxScore: content.totalScore || null,
         dimensionScores: s.dimensionScores,
         summary: s.summary,
+        bonusScore: s.bonusScore == null ? null : Number(s.bonusScore),
+        bonus: s.bonus || null,
         standardId: s.standardId,
         standardTitle: content.title || null,
         criteria: (content.dimensions || []).map((d) => ({ name: d.name, weight: d.weight, criteria: d.criteria || [] })),

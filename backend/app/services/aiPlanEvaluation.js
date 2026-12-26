@@ -107,7 +107,7 @@ const EXECUTION_EVIDENCE_RULE =
 const EXECUTION_SCORING_RULES =
   "8. " + EXECUTION_EVIDENCE_RULE +
   "9. 评分说明中的降级/预警项若被触发，须在 summary 中明确指出（各维度分数仍按标准评定）；\n" +
-  "10. summary 以「教师反思质量：示范/合格/萌芽」开头（按评分说明中附加维度的判定方法，先判断方向一致性，再评深度），并用一句话说明理由；没有教师反思内容时写「教师反思质量：萌芽（未见教师反思）」。\n";
+  "10. 在 bonus 中单独评定附加维度「教师反思质量」（满分 5 分，单独计分、不计入 100 分）：按评分说明中附加维度的判定方法，先判断方向是否一致，再评深度，依次给出 level（示范/合格/萌芽）、rationale（引用教师反思中的具体内容说明理由）、shortfall（不足，规则与评分要点相同）和 score：示范 3–5 分，合格 1–2.5 分，萌芽 0 分（方向错位或未见教师反思即为萌芽），以 0.5 分为最小单位。summary 中不再写教师反思质量。\n";
 
 const EXECUTION_REVIEW_SECTIONS =
   "【对照评分标准的点评】（主）：按评分标准的维度顺序逐一点评，每个维度以维度名称作小标题，依据该维度的评分要点与等级描述，指出实施记录与支撑材料中的具体亮点与不足（引用实施中的具体内容作为证据），并给出下一轮实施可操作的改进建议。缺少证据的维度说明缺少哪些证据、建议如何采集，不要臆测。正文中不要给出分数或等级。\n" +
@@ -141,6 +141,9 @@ function scoreText(score) {
     lines.push(`- ${d.name}（${d.score}/${d.weight}，${d.level}）：${d.rationale}`);
     (d.items || []).forEach((it) => lines.push(`  - ${it.name}（${it.score}/${it.max}）：${it.rationale}`));
   });
+  if (score.bonus && score.bonusScore != null) {
+    lines.push(`附加维度：${score.bonus.name}（${score.bonusScore}/${score.bonus.max || 5}，${score.bonus.level || ""}，不计入总分）：${score.bonus.rationale || ""}`);
+  }
   if (score.summary) lines.push(`总评：${score.summary}`);
   return lines.join("\n");
 }
@@ -334,6 +337,36 @@ function levelFor(dimension, score) {
 // bands. The total is always computed here, never taken from the model.
 const MISSING_SHORTFALL = "AI 未说明具体扣分原因。";
 
+// 附加维度「教师反思质量」 (实施 only): scored out of BONUS_MAX beside the
+// 100. The score is kept inside its level's band (示范 3-5, 合格 1-2.5,
+// 萌芽 0), and a deduction carries its 不足 the same way an item does.
+const BONUS_NAME = "教师反思质量";
+const BONUS_MAX = 5;
+const BONUS_BANDS = { 示范: [3, 5], 合格: [1, 2.5], 萌芽: [0, 0] };
+
+function joinShortfall(rationale, shortfall) {
+  return shortfall ? `${rationale}${rationale && !/[。.!！]$/.test(rationale) ? "。" : ""}不足：${shortfall}` : rationale;
+}
+
+function reconcileBonus(given) {
+  if (!given || typeof given !== "object") return { bonusScore: null, bonus: null };
+  const rawLevel = String(given.level || "");
+  const level = Object.keys(BONUS_BANDS).find((l) => rawLevel.includes(l)) || null;
+  let score = Number(given.score);
+  if (!Number.isFinite(score) && !level) return { bonusScore: null, bonus: null };
+  if (!Number.isFinite(score)) score = BONUS_BANDS[level][0];
+  score = Math.round(clampTo(score, BONUS_MAX) * 2) / 2;
+  if (level) score = Math.min(Math.max(score, BONUS_BANDS[level][0]), BONUS_BANDS[level][1]);
+  const shortfall = String(given.shortfall || "").trim().replace(/^不足[:：]\s*/, "");
+  const hasShortfall = shortfall && !/^(无|没有|暂无)[。.]?$/.test(shortfall);
+  if (hasShortfall && score >= BONUS_MAX) score = BONUS_MAX - 0.5;
+  const shown = hasShortfall ? shortfall : score < BONUS_MAX ? MISSING_SHORTFALL : "";
+  return {
+    bonusScore: score,
+    bonus: { name: BONUS_NAME, max: BONUS_MAX, level, rationale: joinShortfall(String(given.rationale || "").trim(), shown) },
+  };
+}
+
 function reconcileScore(standardContent, parsed) {
   const given = Array.isArray(parsed.dimensions) ? parsed.dimensions : [];
   const dimensionScores = standardContent.dimensions.map((d, i) => {
@@ -443,6 +476,7 @@ function buildSystemPrompt({ kind = "design", score, review, std, consistency, g
       fields.push(
         '"dimensions": [{"name": "...", "items": [{"name": "1.1 ...", "rationale": "...", "shortfall": "...", "score": 5.5}], "level": "良好", "score": 21.5, "rationale": "..."}], "summary": "..."'
       );
+      if (execution) fields.push(`"bonus": {"name": "${BONUS_NAME}", "level": "合格", "rationale": "...", "shortfall": "...", "score": 2}`);
     }
     format.push(JSON_MARKER);
     format.push(`{${fields.join(", ")}}`);
@@ -544,7 +578,7 @@ async function evaluatePlan(
   // Real replies run past their own 字 targets once markdown is counted, and
   // a truncated review is a stored, permanent artifact -- so generous.
   const maxTokens =
-    (consistency ? 512 : 0) + (score ? (standard.content.dimensions.some(itemsOf) ? 4096 : 2048) : 0) + (review ? (standard ? 2560 : 1536) + (consistency ? 768 : 0) : 0);
+    (consistency ? 512 : 0) + (score ? (standard.content.dimensions.some(itemsOf) ? 4096 : 2048) + (execution ? 512 : 0) : 0) + (review ? (standard ? 2560 : 1536) + (consistency ? 768 : 0) : 0);
 
   const request = {
     systemPrompt: buildSystemPrompt({
@@ -593,7 +627,9 @@ async function evaluatePlan(
     result = await callModel();
     parsedReply = parseReply(result.text, { score, review });
   }
-  const scoreFields = score ? reconcileScore(standard.content, parsedReply.parsed) : null;
+  const scoreFields = score
+    ? { ...reconcileScore(standard.content, parsedReply.parsed), ...(execution ? reconcileBonus(parsedReply.parsed.bonus) : {}) }
+    : null;
 
   return db.sequelize.transaction(async (transaction) => {
     const out = { score: null, review: null };
@@ -641,6 +677,7 @@ module.exports = {
   ensureEvaluation,
   // exported for tests
   reconcileScore,
+  reconcileBonus,
   MISSING_SHORTFALL,
   itemsOf,
   currentEvaluations,

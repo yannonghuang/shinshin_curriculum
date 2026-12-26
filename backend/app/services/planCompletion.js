@@ -119,12 +119,16 @@ function computeCompletion(plan, { planSchema, executionSchema, hasDesignArtifac
   );
 
   const records = Array.isArray(plan.executionFormData) ? plan.executionFormData : [];
-  const executionForLesson = (i) => {
-    const record = executionSchema ? fillRatioForSchema(executionSchema, records.find((r) => Number(r.index) === i)) : 0;
-    const materials = materialLessons.has(i) ? 1 : 0;
-    return EXECUTION_WEIGHTS.record * record + EXECUTION_WEIGHTS.materials * materials;
-  };
-  const execution = averageOverLessons(lessonCount, executionForLesson);
+  const recordForLesson = (i) =>
+    executionSchema ? fillRatioForSchema(executionSchema, records.find((r) => Number(r.index) === i)) : 0;
+  const materialsForLesson = (i) => (materialLessons.has(i) ? 1 : 0);
+  // Its two halves on their own too (the 数据看板 export shows them).
+  const executionRecord = averageOverLessons(lessonCount, recordForLesson);
+  const executionMaterials = averageOverLessons(lessonCount, materialsForLesson);
+  const execution = averageOverLessons(
+    lessonCount,
+    (i) => EXECUTION_WEIGHTS.record * recordForLesson(i) + EXECUTION_WEIGHTS.materials * materialsForLesson(i)
+  );
 
   const general = GENERAL_WEIGHTS.basic * basic + GENERAL_WEIGHTS.design * design;
   const pct = (n) => Math.round(n * 100);
@@ -134,6 +138,8 @@ function computeCompletion(plan, { planSchema, executionSchema, hasDesignArtifac
     design: pct(design),
     lessonDesign: pct(lessonDesign),
     execution: pct(execution),
+    executionRecord: pct(executionRecord),
+    executionMaterials: pct(executionMaterials),
     lessonCount,
   };
 }

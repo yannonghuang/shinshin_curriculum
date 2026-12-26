@@ -22,15 +22,13 @@ const hasAnswerContent = (record) =>
   Object.entries(record || {}).some(([key, value]) => key !== "index" && value != null && String(value).trim() !== "");
 
 // Which uploaded artifact's actual *content* (not just its filename) gets
-// read in, in order of precedence: Word > PPT > photos > videos. Text-only --
-// no vision support -- so only Word/PPT can really be read; a photo or video
-// "wins" the precedence over a lower tier that isn't present, but never
-// contributes extracted text of its own. Only the modern XML-based formats
-// (.docx/.pptx) are extractable; a legacy .doc/.ppt in the winning tier still
-// counts toward that tier -- so its presence doesn't fall through to a lower
-// type -- it just contributes no text of its own.
+// read in: documents first -- .docx, .pptx and .pdf (text layer), read
+// together, Word first -- else photos/videos, which add no text (no image
+// reading). Legacy .doc/.ppt aren't extractable.
 const WORD_EXTS = ["docx"];
 const PPT_EXTS = ["pptx"];
+const PDF_EXTS = ["pdf"];
+const DOC_EXTS = [...WORD_EXTS, ...PPT_EXTS, ...PDF_EXTS];
 const MAX_EXTRACTED_CHARS = 6000; // keeps the prompt bounded regardless of how many/how large the winning tier's files are
 
 const extractArtifactText = async (artifact) => textExtract.extractTextFromFile(artifact.attachmentPath, artifact.type);
@@ -84,13 +82,19 @@ const countDocxImages = async (filePath) => {
 // entirely). Returns null if there are no artifacts at all.
 const buildPrecedenceExtract = async (artifacts) => {
   const tiers = [
-    { label: "Word 文档", match: (a) => WORD_EXTS.includes((a.type || "").toLowerCase()) },
-    { label: "PPT 课件", match: (a) => PPT_EXTS.includes((a.type || "").toLowerCase()) },
+    // Word, PPT and PDF are read together (Word first), so a PDF next to a
+    // Word file isn't skipped; photos/videos only when there's no document.
+    {
+      label: "文档（Word/PPT/PDF）",
+      match: (a) => DOC_EXTS.includes((a.type || "").toLowerCase()),
+      order: (a) => DOC_EXTS.indexOf((a.type || "").toLowerCase()),
+    },
     { label: "照片", match: (a) => a.category === "图片" },
     { label: "视频", match: (a) => a.category === "视频" },
   ];
   for (const tier of tiers) {
     const matched = artifacts.filter(tier.match);
+    if (tier.order) matched.sort((a, b) => tier.order(a) - tier.order(b));
     if (matched.length === 0) continue;
 
     const parts = [];
@@ -98,10 +102,10 @@ const buildPrecedenceExtract = async (artifacts) => {
     for (const artifact of matched) {
       const text = (await extractArtifactText(artifact) || "").trim();
       if (!text) {
-        const images = WORD_EXTS.includes((artifact.type || "").toLowerCase())
-          ? await countDocxImages(artifact.attachmentPath)
-          : 0;
-        if (images > 0) parts.push(`【${artifact.attachmentName}】\n（该文件没有文字内容，包含 ${images} 张图片；图片内容无法读取。）`);
+        const type = (artifact.type || "").toLowerCase();
+        const images = WORD_EXTS.includes(type) ? await countDocxImages(artifact.attachmentPath) : 0;
+        if (images > 0) parts.push(`【${artifact.attachmentName}】\n（该文件没有文字内容，包含 ${images} 张图片。）`);
+        else if (PDF_EXTS.includes(type)) parts.push(`【${artifact.attachmentName}】\n（该 PDF 没有文字内容，可能是扫描件或图片。）`);
         continue;
       }
       const remaining = MAX_EXTRACTED_CHARS - used;

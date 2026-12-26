@@ -38,6 +38,15 @@ module.exports = (sequelize, Sequelize) => {
       summary: {
         type: Sequelize.TEXT,
       },
+      // 附加维度「教师反思质量」 (实施 only), scored apart from the 100:
+      // bonusScore 0-5, bonus { name, level, rationale } (null for design
+      // scores and for scores made before it existed).
+      bonusScore: {
+        type: Sequelize.DECIMAL(3, 1),
+      },
+      bonus: {
+        type: Sequelize.JSON,
+      },
       aiModel: {
         type: Sequelize.STRING(128),
       },

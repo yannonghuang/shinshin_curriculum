@@ -102,6 +102,8 @@ async function buildRows({ submittedOnly = false, seedOnly = false } = {}) {
           totalScore: Number(s.totalScore),
           dimensionScores: s.dimensionScores,
           summary: s.summary,
+          bonusScore: s.bonusScore == null ? null : Number(s.bonusScore),
+          bonus: s.bonus || null,
           standardId: s.standardId,
           createdAt: s.createdAt,
           outdatedStandard: !!std && Number(s.standardId) !== Number(std.id),
@@ -206,6 +208,19 @@ const EXPORT_FIELDS = [
     value: (r) => r.completion.lessonDesign,
   },
   { key: "completionExecution", label: "实施完成度(%)", width: 13, defaultOn: true, value: (r) => r.completion.execution },
+  // 实施完成度 = 实施记录 50% + 支撑材料 50%, each averaged over the 课时.
+  {
+    key: "completionExecutionRecord",
+    label: "实施记录填写(%)",
+    width: 14,
+    value: (r) => (r.completion.executionRecord == null ? "" : r.completion.executionRecord),
+  },
+  {
+    key: "completionExecutionMaterials",
+    label: "支撑材料上传(%)",
+    width: 14,
+    value: (r) => (r.completion.executionMaterials == null ? "" : r.completion.executionMaterials),
+  },
   { key: "completionBasic", label: "基本信息(%)", width: 10, value: (r) => r.completion.basic },
   { key: "completionDesign", label: "课程设计(%)", width: 10, value: (r) => r.completion.design },
   { key: "lessonCount", label: "课时数", width: 8, value: (r) => r.completion.lessonCount },
@@ -220,7 +235,23 @@ const EXPORT_FIELDS = [
   { key: "aiSummary", label: "AI 设计打分总结", width: 50, value: (r) => (r.aiScore ? r.aiScore.summary || "" : "") },
   { key: "aiScoredAt", label: "AI 设计打分时间", width: 18, value: (r) => (r.aiScore ? dateText(r.aiScore.createdAt) : "") },
   { key: "aiReviewed", label: "AI 已设计点评", width: 8, value: (r) => yesNo(r.aiReviewed) },
-  { key: "aiExecutionScore", label: "AI 实施分数", width: 12, value: (r) => (r.aiExecutionScore ? r.aiExecutionScore.totalScore : "") },
+  { key: "aiExecutionScore", label: "AI 实施分数", width: 12, defaultOn: true, value: (r) => (r.aiExecutionScore ? r.aiExecutionScore.totalScore : "") },
+  {
+    key: "aiExecutionBonus",
+    label: "AI 实施附加分（教师反思质量）",
+    width: 14,
+    defaultOn: true,
+    value: (r) => (r.aiExecutionScore && r.aiExecutionScore.bonusScore != null ? r.aiExecutionScore.bonusScore : ""),
+  },
+  {
+    key: "aiExecutionBonusRationale",
+    label: "AI 实施附加分理由",
+    width: 50,
+    value: (r) => {
+      const b = r.aiExecutionScore && r.aiExecutionScore.bonus;
+      return b ? `${b.level || ""}：${b.rationale || ""}` : "";
+    },
+  },
   {
     key: "aiExecutionDimensions",
     label: "AI 实施各维度得分",
