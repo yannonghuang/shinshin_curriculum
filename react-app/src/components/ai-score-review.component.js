@@ -577,7 +577,7 @@ const AiScoreReview = ({ kind = "design" }) => {
                                 </div>
                               ))}
                               <AiBonusDetail s={s} />
-                              <AiScoringNote />
+                              <AiScoringNote kind={kind} />
                               <div className="text-muted mt-2">{tr("标准版本 #{s.standardId}", { "s.standardId": s.standardId })}</div>
                             </>
                           )}
