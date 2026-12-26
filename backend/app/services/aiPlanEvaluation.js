@@ -56,10 +56,10 @@ const REVIEW_MARKER = "<<<REVIEW>>>";
 const SCORING_RULES =
   "1. 只依据评分标准中的评分要点与等级描述打分，不要引入标准以外的评判依据；\n" +
   "2. 只依据课程材料中实际呈现的内容，信息缺失的部分按标准中的评分说明处理，不要臆测；\n" +
-  "3. 评分要点标有分值的维度（如「1.1 情感安全与表达（8分）」），须在该维度的 items 中按评分要点的顺序逐项打分：每项给出 name（评分要点编号与名称）、score（0 到该项分值之间，以 0.5 分为最小单位）和 rationale（一句话，引用具体证据）；维度分数由各项相加得出。评分要点未标分值的维度，不写 items，直接给出维度 score（0 到该维度分值之间，可含一位小数）；\n" +
+  "3. 评分要点标有分值的维度（如「1.1 情感安全与表达（8分）」），须在该维度的 items 中按评分要点的顺序逐项打分：每项依次给出 name（评分要点编号与名称）、rationale（一句话，引用具体证据说明得分依据）、shortfall（不足：对照该项的示范描述，指出缺少或不够充分的具体做法或证据；每一项都要先认真查找不足，只有示范描述的每一点都有具体证据时才写「无」）和 score（0 到该项分值之间，以 0.5 分为最小单位；shortfall 与 score 必须一致：shortfall 不是「无」时不得给满分，未给满分时 shortfall 必须写明扣分的具体原因、不得写「无」）；维度分数由各项相加得出。评分要点未标分值的维度，不写 items，直接给出维度 score（0 到该维度分值之间，可含一位小数）；\n" +
   "4. 分数按证据的充分程度连续取值，不要只给 0 分或满分，也不要默认取某个等级区间的最高分：达到示范水平且证据具体充分，约得该项（或该维度）分值的 85%–100%；合格水平约 60%–84%；萌芽水平或证据零星约 20%–59%；完全没有相关证据得 0 分。只有当示范描述的每一点都有具体证据（最好出现在多个课时或环节中）时才给满分，证据只出现在个别地方或较笼统时应相应扣分；\n" +
   "5. level 填写该维度等级描述中与维度分数相符的等级名称；\n" +
-  "6. 维度的 rationale 用 1-3 句话概括该维度的打分理由，引用课程中的具体内容作为证据；\n" +
+  "6. 维度的 rationale 用 1-3 句话概括该维度的打分理由，引用课程中的具体内容作为证据；维度未得满分时，须指出主要的扣分原因；\n" +
   "7. summary 用 2-4 句话总结该课程的主要优点与最需要改进之处；\n" +
   "dimensions 必须与评分标准的维度一一对应、顺序一致、名称一致。全文不得提及任何人名。\n";
 
@@ -345,11 +345,18 @@ function reconcileScore(standardContent, parsed) {
       items = expected.map((it, k) => {
         const g = givenItems.find((x) => x && String(x.name || "").startsWith(it.name.split(/\s/)[0])) || givenItems[k] || {};
         const raw = Number(g.score);
+        let itemScore = Number.isFinite(raw) ? round1(clampTo(raw, it.max)) : 0;
+        // The model states each item's shortfall before scoring it; a real
+        // shortfall rules out full marks, and is shown after the rationale.
+        const shortfall = String(g.shortfall || "").trim().replace(/^不足[:：]\s*/, "");
+        const hasShortfall = shortfall && !/^(无|没有|暂无)[。.]?$/.test(shortfall);
+        if (hasShortfall && itemScore >= it.max) itemScore = round1(Math.max(0, it.max - 0.5));
+        const rationale = String(g.rationale || "").trim();
         return {
           name: it.name,
           max: it.max,
-          score: Number.isFinite(raw) ? round1(clampTo(raw, it.max)) : 0,
-          rationale: String(g.rationale || "").trim(),
+          score: itemScore,
+          rationale: hasShortfall ? `${rationale}${rationale && !/[。.!！]$/.test(rationale) ? "。" : ""}不足：${shortfall}` : rationale,
         };
       });
       score = round1(clampTo(items.reduce((a, it) => a + it.score, 0), d.weight));
@@ -429,7 +436,7 @@ function buildSystemPrompt({ kind = "design", score, review, std, consistency, g
     if (consistency) fields.push('"consistency": {"uncovered": ["..."], "orphans": ["第1课时：..."], "otherIssues": ["..."]}');
     if (score) {
       fields.push(
-        '"dimensions": [{"name": "...", "items": [{"name": "1.1 ...", "score": 5.5, "rationale": "..."}], "level": "良好", "score": 21.5, "rationale": "..."}], "summary": "..."'
+        '"dimensions": [{"name": "...", "items": [{"name": "1.1 ...", "rationale": "...", "shortfall": "...", "score": 5.5}], "level": "良好", "score": 21.5, "rationale": "..."}], "summary": "..."'
       );
     }
     format.push(JSON_MARKER);

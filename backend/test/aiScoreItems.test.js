@@ -47,3 +47,25 @@ test("a score between integer bands falls in the lower band", () => {
   assert.strictEqual(out.dimensionScores[0].score, 12.5);
   assert.strictEqual(out.dimensionScores[0].level, "良好");
 });
+
+test("a stated shortfall is shown after the rationale and rules out full marks", () => {
+  const out = reconcileScore(
+    { dimensions: [dim] },
+    {
+      dimensions: [
+        {
+          name: dim.name,
+          items: [
+            { name: "1.1", rationale: "有契约", shortfall: "不足：缺少学生原话", score: 8 },
+            { name: "1.2", rationale: "证据充分。", shortfall: "无", score: 7 },
+          ],
+        },
+      ],
+    }
+  );
+  const [a, b] = out.dimensionScores[0].items;
+  assert.strictEqual(a.score, 7.5);
+  assert.strictEqual(a.rationale, "有契约。不足：缺少学生原话");
+  assert.strictEqual(b.score, 7);
+  assert.strictEqual(b.rationale, "证据充分。");
+});
