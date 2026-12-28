@@ -136,6 +136,65 @@ const buildBasicInfoLines = (plan) => {
   return lines;
 };
 
+// AI readings of uploaded pictures (artifact_transcripts, imported by
+// scripts/importImageTranscripts.js): the handwriting on worksheets and
+// student essays, chat screenshots' text, and what class photos show. Slides
+// and plain object photos are left out -- teaching material, not evidence of
+// what students did. Student work first, so the cap trims photos before
+// handwriting; a picture uploaded twice is read once.
+const TRANSCRIPT_KINDS = { worksheet: "学习单", student_work: "学生作品", chat_screenshot: "聊天截图", class_photo: "课堂照片" };
+const TRANSCRIPT_ORDER = ["worksheet", "student_work", "chat_screenshot", "class_photo"];
+const TRANSCRIPT_MAX_CHARS = 8000;
+const TRANSCRIPT_HEADING = "以下是已上传图片的内容识读（AI 读图所得；手写内容为学生或师生本人所写，照片描述为画面所见）：";
+
+const transcriptEntry = (artifact, t) => {
+  const label = `【${artifact.attachmentName}】（${TRANSCRIPT_KINDS[t.kind]}）`;
+  const desc = (t.description || "").trim();
+  const hand = (t.handwritten || "").trim();
+  const printed = (t.printed || "").trim();
+  if (t.kind === "class_photo") return `${label}画面：${desc}`;
+  const body = [desc && `画面：${desc}`, hand && `手写内容：\n${hand}`, t.kind === "chat_screenshot" && printed && `截图文字：\n${printed}`];
+  return [label, ...body.filter(Boolean)].join("\n");
+};
+
+// Pure: artifacts + their transcripts (by artifactId) -> lines (or []).
+const transcriptLines = (artifacts, transcripts, max = TRANSCRIPT_MAX_CHARS) => {
+  const byId = new Map(transcripts.map((t) => [String(t.artifactId), t]));
+  const seen = new Set();
+  const entries = [];
+  for (const a of artifacts) {
+    const t = byId.get(String(a.id));
+    if (!t || !TRANSCRIPT_KINDS[t.kind] || seen.has(t.contentHash)) continue;
+    seen.add(t.contentHash);
+    entries.push({ rank: TRANSCRIPT_ORDER.indexOf(t.kind), text: transcriptEntry(a, t) });
+  }
+  if (!entries.length) return [];
+  entries.sort((x, y) => x.rank - y.rank);
+  const out = [];
+  let used = 0;
+  for (const e of entries) {
+    if (used >= max) {
+      out.push(`……（另有 ${entries.length - out.length} 张图片的识读内容因篇幅略去）`);
+      break;
+    }
+    const text = used + e.text.length > max ? `${e.text.slice(0, max - used)}……（已截断）` : e.text;
+    out.push(text);
+    used += text.length;
+  }
+  return [`\n${TRANSCRIPT_HEADING}`, out.join("\n\n")];
+};
+
+const loadTranscripts = async (artifacts) => {
+  const ids = artifacts.filter((a) => a.category === "图片").map((a) => a.id);
+  if (!ids.length || !db.artifactTranscript) return [];
+  try {
+    return await db.artifactTranscript.findAll({ where: { artifactId: ids } });
+  } catch (e) {
+    console.error("读取图片识读内容失败。", e.message);
+    return [];
+  }
+};
+
 const appendArtifactSection = async (lines, artifacts, introLine, listIntro) => {
   lines.push(introLine);
   lines.push(listIntro);
@@ -147,6 +206,7 @@ const appendArtifactSection = async (lines, artifacts, introLine, listIntro) => 
     lines.push(`\n以下是优先级最高的一类已上传文件（${extract.tierLabel}，共 ${extract.matchedCount} 个，已提取 ${extract.extractedCount} 个的文字内容）：`);
     lines.push(extract.text);
   }
+  lines.push(...transcriptLines(artifacts, await loadTranscripts(artifacts)));
 };
 
 // One lesson's 实施记录 content -- shared by buildPlanContentText's
@@ -288,7 +348,7 @@ async function buildWholePlanContentText(plan) {
 // 课时 on its own -- { head, lessons: [{ index, hasContent, text }] } --
 // with copied design passages left out. Each 课时 goes to its own call, so
 // each is only capped at LESSON_SCORING_MAX_CHARS.
-const LESSON_SCORING_MAX_CHARS = 14000;
+const LESSON_SCORING_MAX_CHARS = 20000;
 async function buildExecutionParts(plan) {
   const { head, lessons } = await loadExecutionPieces(plan, dropForScoring);
   return { head, lessons: lessons.map((l) => ({ ...l, text: clip(l.text, LESSON_SCORING_MAX_CHARS) })) };
@@ -366,6 +426,7 @@ module.exports = {
   buildWholePlanContentText,
   buildExecutionParts,
   OMITTED,
+  transcriptLines,
   buildDesignText,
   buildReviewHistoryText,
 };
