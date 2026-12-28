@@ -4,10 +4,11 @@
 //
 // transcripts.json: [{ artifactId, contentHash, kind, description,
 // handwritten, printed, evidence, aiModel }] -- produced outside the app
-// (a vision model reads each picture once; contentHash lets duplicate uploads
-// share one reading). Rows are upserted by artifactId; artifacts that no
-// longer exist are skipped. The 实施 AI score/review reads these through
-// planContext.js#transcriptLines.
+// (a vision model reads each picture once). A row { artifactId, contentHash,
+// reuse: true } copies the reading already saved for that same file (an
+// identical upload elsewhere). Rows are upserted by artifactId; artifacts
+// that no longer exist, or reuse rows with no saved reading, are skipped.
+// The 实施 AI score/review reads these through planContext.js#transcriptLines.
 const fs = require("fs");
 const db = require("../app/models");
 
@@ -22,7 +23,12 @@ async function main() {
   const existing = new Set((await db.artifact.findAll({ where: { id: ids }, attributes: ["id"] })).map((a) => String(a.id)));
   let saved = 0;
   let skipped = 0;
-  for (const r of rows) {
+  for (const row of rows) {
+    let r = row;
+    if (row.reuse) {
+      const src = await db.artifactTranscript.findOne({ where: { contentHash: row.contentHash } });
+      r = src ? { ...src.get({ plain: true }), artifactId: row.artifactId } : {};
+    }
     if (!existing.has(String(r.artifactId)) || !r.contentHash || !KINDS.includes(r.kind)) {
       skipped += 1;
       continue;
