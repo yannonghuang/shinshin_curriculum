@@ -38,6 +38,7 @@ db.school = require("./school.model.js")(sequelize, Sequelize);
 db.user = require("./user.model.js")(sequelize, Sequelize);
 db.plan = require("./plan.model.js")(sequelize, Sequelize);
 db.artifact = require("./artifact.model.js")(sequelize, Sequelize);
+db.artifactTranscript = require("./artifact-transcript.model.js")(sequelize, Sequelize);
 db.folder = require("./folder.model.js")(sequelize, Sequelize);
 db.review = require("./review.model.js")(sequelize, Sequelize);
 db.templateVersion = require("./templateVersion.model.js")(sequelize, Sequelize);
@@ -131,6 +132,8 @@ db.artifact.belongsTo(db.plan, {
   foreignKey: "planId",
   onDelete: "CASCADE",
 });
+db.artifact.hasOne(db.artifactTranscript, { foreignKey: "artifactId", as: "Transcript", onDelete: "CASCADE", hooks: true });
+db.artifactTranscript.belongsTo(db.artifact, { foreignKey: "artifactId" });
 
 // plan -> folders
 db.plan.hasMany(db.folder, {
