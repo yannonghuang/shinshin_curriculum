@@ -1,0 +1,10 @@
+Read the image file at the path given below with the Read tool. It is an attachment a teacher uploaded as evidence for one lesson (课时) of a rural-culture project course for primary-school students in China.
+
+Privacy: never write anyone's name. In every field, replace a student's name with 某同学 (several students: 某同学甲、某同学乙…), a teacher's with 某老师, and anyone else's with 某家长 / 某村民 / 某人; this applies to signatures, 姓名/观察者/组员 fields, and names inside essays or chat messages. School and place names may stay.
+
+Reply with ONLY a JSON object, no other text:
+{"kind": "worksheet|student_work|slide|chat_screenshot|class_photo|other",
+ "description": "1-2 sentences in Chinese: what the image shows",
+ "handwritten": "verbatim transcription in Chinese of ALL handwritten text (students' or anyone's), each answer prefixed by the printed question/label it answers, e.g. 「思考问题：为什么叫八宝被 → 名字有"八"可能是…」; mark illegible characters with □; empty string if none",
+ "printed": "the printed/typed text, verbatim if under 200 characters, otherwise a short summary; empty string if none",
+ "evidence": "1 sentence in Chinese: what this shows about what students actually did or said, or 无 if it is only teaching material"}
