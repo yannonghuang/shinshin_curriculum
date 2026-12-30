@@ -4,6 +4,7 @@ const dynamicDocGenerator = require("./dynamicDocGenerator");
 const textExtract = require("./textExtract");
 const designOverlap = require("./designOverlap");
 const db = require("../models");
+const { TRANSCRIPT_KINDS, TRANSCRIPT_HEADING, pictureLabel } = require("./transcriptFormat");
 
 // Builds the same "what does this plan/lesson actually contain" text used
 // both by review.controller.js's AI-review prompt and by the co-pilot's
@@ -142,13 +143,11 @@ const buildBasicInfoLines = (plan) => {
 // and plain object photos are left out -- teaching material, not evidence of
 // what students did. Student work first, so the cap trims photos before
 // handwriting; a picture uploaded twice is read once.
-const TRANSCRIPT_KINDS = { worksheet: "学习单", student_work: "学生作品", chat_screenshot: "聊天截图", class_photo: "课堂照片" };
 const TRANSCRIPT_ORDER = ["worksheet", "student_work", "chat_screenshot", "class_photo"];
 const TRANSCRIPT_MAX_CHARS = 8000;
-const TRANSCRIPT_HEADING = "以下是已上传图片的内容识读（AI 读图所得；手写内容为学生或师生本人所写，照片描述为画面所见）：";
 
 const transcriptEntry = (artifact, t) => {
-  const label = `【${artifact.attachmentName}】（${TRANSCRIPT_KINDS[t.kind]}）`;
+  const label = pictureLabel(artifact.attachmentName, t.kind);
   const desc = (t.description || "").trim();
   const hand = (t.handwritten || "").trim();
   const printed = (t.printed || "").trim();

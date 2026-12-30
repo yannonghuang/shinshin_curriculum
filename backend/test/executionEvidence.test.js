@@ -107,3 +107,43 @@ test("the 总评 turn after an evidence score asks for summary + bonus only", ()
   assert.match(p, /"summary": "\.\.\.", "bonus"/);
   assert.doesNotMatch(p, /"dimensions"/);
 });
+
+test("evidence from a picture reading names the picture in the item reason", () => {
+  const { transcriptLines } = require("../app/services/planContext");
+  const arts = [
+    { id: 1, attachmentName: "学习单1.jpg", category: "图片" },
+    { id: 2, attachmentName: "课堂.jpg", category: "图片" },
+  ];
+  const tr = [
+    { artifactId: 1, contentHash: "a", kind: "worksheet", description: "学生填写的学习单", handwritten: "我发现奶奶编的竹篮要用三种竹子" },
+    { artifactId: 2, contentHash: "b", kind: "class_photo", description: "学生在村口围着竹编老人观看编织" },
+  ];
+  const text = ["第一课时：学生分组观察竹编。", ...transcriptLines(arts, tr)].join("\n");
+  assert.deepStrictEqual(E.pictureOf(text, "奶奶编的竹篮要用三种竹子"), { name: "学习单1.jpg", kind: "学习单" });
+  assert.deepStrictEqual(E.pictureOf(text, "学生在村口围着竹编老人观看编织"), { name: "课堂.jpg", kind: "课堂照片" });
+  assert.strictEqual(E.pictureOf(text, "学生分组观察竹编"), null);
+
+  const lessons = [{ index: 1, hasContent: true, text }];
+  const items = E.standardItems(std, itemsOf);
+  const r = E.scoreEvidence({
+    standardContent: std,
+    items,
+    lessons,
+    levelFor,
+    evidence: [
+      { item: "1.1", lesson: 1, level: "specific", quote: "我发现奶奶编的竹篮要用三种竹子" },
+      { item: "1.2", lesson: 1, level: "specific", quote: "学生分组观察竹编" },
+      { item: "1.2", lesson: 1, level: "specific", quote: "学生在村口围着竹编老人观看编织" },
+    ],
+  });
+  const item = (code) => r.dimensionScores.flatMap((d) => d.items).find((i) => i.name.startsWith(code));
+  assert.match(item("1.1").rationale, /如第 1 课时图片【学习单1\.jpg】（学习单）：「我发现奶奶编的竹篮要用三种竹子」/);
+  assert.match(item("1.1").rationale, /其中第 1 课时的证据来自上传的图片（【学习单1\.jpg】）/);
+  assert.match(item("1.2").rationale, /如第 1 课时：「学生分组观察竹编」/);
+  assert.match(item("1.2").rationale, /来自上传的图片（【课堂\.jpg】），如第 1 课时图片【课堂\.jpg】（课堂照片）/);
+});
+
+test("the 实施 prompts ask the AI to name pictures it cites", () => {
+  const p = buildSystemPrompt({ kind: "execution", score: true, review: true, std: "标准", consistency: null });
+  assert.match(p, /写明课时与图片名称及类别/);
+});

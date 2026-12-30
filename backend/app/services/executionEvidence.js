@@ -11,6 +11,7 @@
 // Same evidence -> same score; in tests the spread fell to 0.5–3.5 points.
 const llmClient = require("./llmClient");
 const { parseLlmJson } = require("./llmJson");
+const { splitPictures } = require("./transcriptFormat");
 
 // ---- Kinds of 评分要点 ----
 // recurring -- a practice that should run through the course (1.1 情感安全):
@@ -115,11 +116,21 @@ function quoteFound(sectionNorm, quote) {
   return hit / total >= 0.8;
 }
 
+// The picture a verified quote came from: { name, kind } when it's in one
+// picture's reading (「已上传图片的内容识读」) and not in the 课时's own
+// record or file text, else null.
+function pictureOf(lessonText, quote) {
+  const { before, pictures } = splitPictures(lessonText);
+  if (!pictures.length || quoteFound(norm(before), quote)) return null;
+  const hit = pictures.find((p) => quoteFound(norm(p.text), quote));
+  return hit ? { name: hit.name, kind: hit.kind } : null;
+}
+
 // ---- The evidence prompt ----
 const evidenceRules = ({ iterCodes, placeCodes }) => `要求：
 1. level：specific（具体：写明了这节课中谁做了什么、说了什么、产出了什么、发生了什么，或有对应的学生作品、文件）、general（笼统）或 none（没有相关证据）。只有结论、没有具体经过的说法算 general，例如「学生积极参与」「效果良好」「激发了学生的内驱力」「提升了学生的合作素养」。
 2. 证据类型以该要点的「证据来源」为准：教师对课堂中具体发生之事的描述算 specific；不得要求证据来源没有要求的证据类型（如学生原话、学生个案）。支撑材料与在线实施记录同等计入：文件中的文字按内容判断；文件名、说明和图片数量（如「包含 9 张图片」）可证明对应的过程照片、作品照片已上传（不要臆测照片画面）；「已上传图片的内容识读」中，学习单、学生作品的手写内容是学生本人所写，按学生的具体表现计 specific，课堂照片的画面描述可证明活动确已开展、学生确已动手。
-3. quote：level 不是 none 时，从该课时材料中原样摘录一句话作证据（不超过 40 字），必须是原文，不要改写；以文件为证据时摘录文件名及其说明。
+3. quote：level 不是 none 时，从该课时材料中原样摘录一句话作证据（不超过 40 字），必须是原文，不要改写；以文件为证据时摘录文件名及其说明；以「已上传图片的内容识读」为证据时，摘录该图片识读中的手写内容或画面描述原文（不要只摘图片名称）。
 4. 「〔此处与设计方案重合的文字已略去〕」处原是照抄设计方案的计划，不算证据。
 5. 对 ${iterCodes}，若该课时有迭代调整、作品或方案修订的证据，加 "iteration": true。
 6. 对 ${placeCodes}：学生走出教室在真实乡土场域学习（实地参观、观察、走访、访谈长辈或村民、社区调查、在场馆或社区讲解展演等）为 specific，加 "place": "field"；家长、手艺人、讲解员、长辈等社区人员进入课堂，或把社区实物带进课堂直接使用，也为 specific，加 "place": "community"；只用图片、视频、网上资料替代为 general。只有这个课时实际发生的才算。
@@ -216,6 +227,8 @@ const clipQuote = (q) => {
   const t = String(q || "").replace(/\s+/g, " ").trim();
   return t.length > 40 ? `${t.slice(0, 40)}…` : t;
 };
+const pictureRef = (p) => `图片【${p.name}】（${p.kind}）`;
+const exampleOf = (e) => `第 ${e.lesson} 课时${e.picture ? pictureRef(e.picture) : ""}：「${clipQuote(e.quote)}」`;
 
 // Item reason: which 课时 had specific / general / no evidence, an example
 // quote, the rule, and -- when points were lost -- the 不足.
@@ -227,7 +240,19 @@ function itemReason(item, r, mine, lessonCount, pts) {
   if (r.comm && r.comm.length) parts.push(`第 ${lessonList(r.comm)} 课时有社区人员或资源进入课堂`);
   if (r.spec.length) {
     const ex = mine.find((e) => e.level === "specific");
-    parts.push(`第 ${lessonList(r.spec)} 课时有具体证据（如第 ${ex.lesson} 课时：「${clipQuote(ex.quote)}」）`);
+    parts.push(`第 ${lessonList(r.spec)} 课时有具体证据（如${exampleOf(ex)}）`);
+  }
+  // Evidence read from uploaded pictures is named, so the teacher can see
+  // which 学习单/作品/照片 counted.
+  const pics = mine.filter((e) => e.picture);
+  if (pics.length) {
+    const names = [...new Set(pics.map((e) => `【${e.picture.name}】`))];
+    const shown = names.slice(0, 3).join("、") + (names.length > 3 ? ` 等 ${names.length} 张` : "");
+    const lessons = lessonList(new Set(pics.map((e) => e.lesson)));
+    const other = pics.find((e) => e !== mine.find((m) => m.level === "specific"));
+    parts.push(
+      `其中第 ${lessons} 课时的证据来自上传的图片（${shown}）` + (other ? `，如${exampleOf(other)}` : "")
+    );
   }
   if (r.gen.length) parts.push(`第 ${lessonList(r.gen)} 课时仅有概括描述`);
   if (r.spec.length || r.gen.length) {
@@ -260,7 +285,10 @@ function scoreEvidence({ standardContent, items, evidence, lessons, levelFor }) 
     iteration: false,
   };
   const textOf = new Map(lessons.map((l) => [l.index, norm(l.text)]));
-  const verified = evidence.filter((e) => quoteFound(textOf.get(e.lesson), e.quote));
+  const rawOf = new Map(lessons.map((l) => [l.index, l.text]));
+  const verified = evidence
+    .filter((e) => quoteFound(textOf.get(e.lesson), e.quote))
+    .map((e) => ({ ...e, picture: pictureOf(rawOf.get(e.lesson), e.quote) }));
   // Revision evidence (反思与修订) also shows the 探究链条 iterated.
   const reviseCodes = new Set(items.filter((it) => /反思与修订|修订/.test(it.name)).map((it) => it.code));
   ctx.iteration = verified.some((e) => reviseCodes.has(e.item) && (e.level === "specific" || e.iteration));
@@ -314,4 +342,4 @@ async function scoreByEvidence({ standardContent, parts, itemsOf, levelFor, chat
   return { ...result, model: (found[0] && found[0].model) || null };
 }
 
-module.exports = { scoreByEvidence, scoreEvidence, standardItems, judge, kindOf, chainThresholds, quoteFound, RULE_TEXT };
+module.exports = { scoreByEvidence, scoreEvidence, standardItems, judge, kindOf, chainThresholds, quoteFound, pictureOf, RULE_TEXT };
